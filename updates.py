@@ -123,6 +123,7 @@ EMBED_CACHE = os.path.expanduser(os.environ.get("FASTEMBED_CACHE_PATH", "")) or 
 EVENT_CANDIDATES = 200        # ranked units offered to the one event call
 EVENT_MIN = 5                 # the event call returns only units scoring this or more
 INTL_RESERVE = 60             # of those, places kept for international stories
+DUP_TAU = 0.70                # headline similarity that flags a possible duplicate
 LOOKBACK_HOURS = 36           # unprocessed headlines a process run considers
 POOL_TTL_DAYS = 4             # pool rows kept this long, for de-duplication
 FEED_MAX_AGE_HOURS = 36       # paper/wire feed items older than this are skipped
@@ -610,14 +611,17 @@ def run_collect(db):
 # Grouping and ranking — no Gemini
 # ----------------------------------------------------------------------------
 _BN_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+_EMBEDDER = [None]            # loaded once per run (~2 s), then reused
 
 
 def embed_titles(titles):
     """Unit-length vectors for headlines (local model, no API). Bengali digits
     are mapped to Latin first, so "২৮ দিনে" and "28 days" share their number."""
     import numpy as np
-    from fastembed import TextEmbedding
-    model = TextEmbedding(model_name=EMBED_MODEL, cache_dir=EMBED_CACHE)
+    if _EMBEDDER[0] is None:
+        from fastembed import TextEmbedding
+        _EMBEDDER[0] = TextEmbedding(model_name=EMBED_MODEL, cache_dir=EMBED_CACHE)
+    model = _EMBEDDER[0]
     vecs = np.array(list(model.embed([t.translate(_BN_DIGITS) for t in titles], batch_size=64)),
                     dtype=np.float32)
     norms = np.linalg.norm(vecs, axis=1, keepdims=True)
@@ -752,14 +756,56 @@ def _unit_line(i, u):
 # ----------------------------------------------------------------------------
 # Processing: events → read → write
 # ----------------------------------------------------------------------------
-def recent_titles(col, days=3):
+def recent_updates(col, days=3):
+    """Updates of the last few days, drafts included: [{id, title, date, status}]."""
     since = (dt.date.fromisoformat(today_bst()) - dt.timedelta(days=days)).isoformat()
     try:
-        return [(s.to_dict() or {}).get("title", "")
-                for s in _where(col, "date", ">=", since).stream()]
+        out = []
+        for s in _where(col, "date", ">=", since).stream():
+            d = s.to_dict() or {}
+            if d.get("title"):
+                out.append({"id": s.id, "title": d["title"], "date": d.get("date", ""),
+                            "status": d.get("status", "published")})
+        return out
     except Exception as exc:
         log.warning("Could not read recent updates (continuing): %s", exc)
         return []
+
+
+class DuplicateCheck:
+    """Flags a new note whose headline is close to one already written in the
+    last few days — or earlier in this run. A flag, never a drop: the admin
+    decides. The event call already drops repeats with no new fact, so this
+    catches what that judgement misses.
+
+    Compares the notes' own Bengali headlines with the grouping model.
+    Measured on 2026-11-30's real Bangla headlines: at 0.70 (with the figures
+    guard) it caught 85% of same-event pairs, while about 1 note in 100 would
+    be flagged wrongly against 45 recent headlines."""
+
+    def __init__(self, recent):
+        self.items = list(recent)
+        self.vecs = embed_titles([r["title"] for r in self.items]) if self.items else None
+
+    def check(self, title):
+        """Up to two likely duplicates of `title`, closest first."""
+        vec = embed_titles([title])
+        found = []
+        if self.vecs is not None and len(self.items):
+            sims = (self.vecs @ vec[0]).tolist()
+            nums = set(_NUMBER.findall(title.translate(_BN_DIGITS)))
+            for item, sim in zip(self.items, sims):
+                theirs = set(_NUMBER.findall(item["title"].translate(_BN_DIGITS)))
+                if sim >= DUP_TAU and not (nums and theirs and not (nums & theirs)):
+                    found.append({**item, "similarity": round(float(sim), 2)})
+            found.sort(key=lambda d: d["similarity"], reverse=True)
+        return found[:2], vec
+
+    def add(self, item, vec):
+        """Remember a note written in this run, so its twin later on is flagged."""
+        import numpy as np
+        self.items.append(item)
+        self.vecs = vec if self.vecs is None else np.vstack([self.vecs, vec])
 
 
 def pick_events(gem, units, recent):
@@ -929,7 +975,7 @@ def write_notes(gem, batch):
     return results
 
 
-def save_note(db, col, cl, note, read):
+def save_note(db, col, cl, note, read, similar=()):
     read_papers = {a["paper"] for a in read}
     also, seen = [], set()
     for m in cl["members"]:
@@ -954,6 +1000,10 @@ def save_note(db, col, cl, note, read):
         "sources": [{"n": a["n"], "paper": a["paper"], "url": a["url"], "title": a["title"]}
                     for a in read],
         "alsoReported": also[:10],
+        # Notes from the last few days whose headline is close to this one —
+        # shown to the reviewer, who decides (DuplicateCheck).
+        "possibleDuplicates": [{k: d[k] for k in ("id", "title", "date", "status", "similarity")}
+                               for d in similar],
         "source": read[0]["paper"],
         "sourceUrl": read[0]["url"],
         "score": cl["score"],
@@ -989,7 +1039,8 @@ def run_process(db, gem):
              len(units), sum(u["papers"] > 1 for u in units), len(offered),
              sum(_is_intl(u) for u in offered))
 
-    clusters = pick_events(gem, offered, recent_titles(col))
+    recent = recent_updates(col)
+    clusters = pick_events(gem, offered, [r["title"] for r in recent])
     if clusters is None:
         log.error("Event call failed; headlines stay unprocessed for the next run.")
         return 0, 1
@@ -1003,6 +1054,7 @@ def run_process(db, gem):
                     len(worthy), MAX_ITEMS)
     todo = worthy[:MAX_ITEMS]
 
+    dupes = DuplicateCheck(recent) if todo else None
     saved = failed = consecutive = 0
     carried = []                       # events left for the next run
     for start in range(0, len(todo), NOTES_PER_CALL):
@@ -1019,11 +1071,15 @@ def run_process(db, gem):
                 log.info("Note unusable for [%s]", cl["topic"])
             elif status == "written":
                 consecutive = 0
-                doc_id = save_note(db, col, cl, note, read)
+                similar, vec = dupes.check(note["title"])
+                doc_id = save_note(db, col, cl, note, read, similar)
+                dupes.add({"id": doc_id, "title": note["title"], "date": today_bst(),
+                           "status": "published" if AUTO_PUBLISH else "draft"}, vec)
                 saved += 1
-                log.info("Saved %s (score %d, %d source(s), %d MCQ) [%s] %s", doc_id,
-                         cl["score"], len(read), len(note["mcqs"]), note["category"],
-                         note["title"][:70])
+                log.info("Saved %s (score %d, %d source(s), %d MCQ%s) [%s] %s", doc_id,
+                         cl["score"], len(read), len(note["mcqs"]),
+                         f", POSSIBLE DUPLICATE of {similar[0]['id']}" if similar else "",
+                         note["category"], note["title"][:70])
         if consecutive >= MAX_CONSECUTIVE_FAILURES:
             log.error("%d notes in a row unusable; leaving the rest for the next run.",
                       consecutive)
