@@ -1,37 +1,42 @@
-# Current-affairs pipeline — COLLECTS DAILY, you PUBLISH WEEKLY.
+# Current-affairs aggregator — COLLECTS 4x a day, WRITES twice, you APPROVE daily.
 #
-# Runs every morning at 05:30 Bangladesh time, half an hour after the editorial
-# pipeline. The two use separate Gemini keys from separate Google ACCOUNTS, so
-# neither can exhaust the other's quota — which is why this pipeline kept
-# working through the 16 days the editorial one produced nothing.
+#   collect  07:00, 11:00, 16:00, 19:00 Bangladesh time — headlines from every
+#            source into the pool. No Gemini at all.
+#   process  14:00 and 21:30 Bangladesh time — one more collect, group the
+#            headlines into stories with a local embedding model (free), one
+#            Gemini call to pick the exam-worthy events, then one Gemini
+#            call per THREE events for their cited notes + MCQs. Every event
+#            that clears the bar is written; ~12 requests on a busy day.
 #
-# The half-hour stagger is belt-and-braces: it only matters if the two ever end
-# up sharing a key, in which case starting together would put them into each
-# other's per-minute rate limit.
+# Drafts wait for approval at /admin/updates — daily, since the app's daily page
+# and daily quiz show only published items.
 #
-# Nothing reaches students until you approve the drafts at /admin/updates — do
-# that once a week, typically Friday, the app's revision day.
-#
-# Daily rather than one weekly run because a single run samples under 5% of the
-# week's matching articles, Google News truncates a 7-day query at 100 items,
-# and one failed run would lose the whole week irrecoverably. See updates.py.
+# Several collects rather than one because Google News returns at most 100
+# items per query and the big dailies fill that in hours; each run only has to
+# reach back to the previous one. Duplicates cost one pool lookup. Uses its own
+# Gemini key from a separate Google account, so the editorial pipeline's quota
+# is untouched.
 name: current-affairs
 
 on:
   schedule:
-    # 23:30 UTC == 05:30 Bangladesh time (UTC+6) on the NEXT calendar day.
-    # GitHub may start a scheduled run late under load — observed drift is
-    # 1.5-2.7 hours — which is harmless here, because the app keeps showing the
-    # previous content until the new batch arrives.
-    - cron: "30 23 * * *"
+    # Bangladesh is UTC+6. GitHub may start a scheduled run late (observed
+    # 1.5-2.7 h) or skip one; overlapping search windows absorb that.
+    - cron: "0 1,5,10,13 * * *"    # collect
+    - cron: "0 8 * * *"            # process (14:00)
+    - cron: "30 15 * * *"          # process (21:30)
   workflow_dispatch:            # manual "Run workflow" button
     inputs:
-      max_items:
-        description: "Maximum drafts to save this run"
+      mode:
+        description: "collect or process"
         required: false
-        default: "5"
+        default: "process"
+      max_items:
+        description: "Runaway guard on notes per run (the rest carry over)"
+        required: false
+        default: "30"
       min_score:
-        description: "Exam-relevance bar, 0-10 (higher = stricter)"
+        description: "Exam-relevance bar for an event, 0-10 (higher = stricter)"
         required: false
         default: "6"
 
@@ -47,7 +52,7 @@ jobs:
     runs-on: ubuntu-latest
     # Was 60. See main.yml: back-off is now budgeted, so a quota-dead key
     # ends the run in minutes instead of consuming the whole job.
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -63,8 +68,17 @@ jobs:
       - name: Syntax check
         run: python -m compileall -q main.py updates.py common.py sources.py update_sources.py
 
+      # The headline-grouping model (~0.5 GB, minishlab/potion-multilingual-128M)
+      # is downloaded once and kept here, not fetched on every run.
+      - name: Cache embedding model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/fastembed
+          key: fastembed-potion-multilingual-128M-v1
+
       - name: Run current-affairs pipeline
         env:
+          FASTEMBED_CACHE_PATH: ~/.cache/fastembed
           # Its own key, so a Friday run cannot be starved by the daily
           # editorial pipeline's quota. Falls back to the shared key until the
           # UPDATES_GEMINI_API_KEY secret exists — mint it in a SEPARATE AI
@@ -72,12 +86,15 @@ jobs:
           UPDATES_GEMINI_API_KEY: ${{ secrets.UPDATES_GEMINI_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          UPDATES_MAX_ITEMS: ${{ inputs.max_items || '5' }}
+          UPDATES_MAX_ITEMS: ${{ inputs.max_items || '30' }}
           UPDATES_MIN_SCORE: ${{ inputs.min_score || '6' }}
           # GEMINI_MODEL is deliberately unset — see main.yml. gemini-2.5-flash
           # is not callable by these keys, so pinning it only burned a request
           # per key before pick_model fell through to the alias anyway.
-        run: python updates.py
+          # The 14:00 and 21:30 crons write notes; the other crons collect. A
+          # manual run defaults to process.
+          MODE: ${{ (github.event.schedule == '30 15 * * *' || github.event.schedule == '0 8 * * *') && 'process' || (github.event_name == 'workflow_dispatch' && (inputs.mode || 'process')) || 'collect' }}
+        run: python updates.py "$MODE"
 
   # GitHub disables scheduled workflows in a public repo after 60 days without
   # a commit — and these runs never commit. Re-enabling both workflows through

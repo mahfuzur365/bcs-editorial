@@ -11,3 +11,6 @@ trafilatura==2.2.0
 google-genai==2.23.0
 firebase-admin==7.5.0
 googlenewsdecoder==0.1.7
+fastembed==0.9.1
+onnxruntime==1.32.0
+numpy==2.5.5
