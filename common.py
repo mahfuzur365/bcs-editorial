@@ -423,3 +423,82 @@ def generate_json(client, model, prompt, temperature=0.3, attempts=3, stats=None
             log.warning("Gemini attempt %d failed: %s", attempt, _short(msg))
             stats.nap(8, "transient error")
     return None
+
+
+# ----------------------------------------------------------------------------
+# A Gemini "session" for one run — shared by both pipelines
+# ----------------------------------------------------------------------------
+class GeminiSession:
+    """`call()` returns parsed JSON or None and never raises for quota trouble:
+    it rotates keys and models itself and sets `stopped` once nothing can serve
+    requests. `max_calls` caps REAL requests for the run (GeminiStats counts
+    in-call retries too)."""
+
+    def __init__(self, keys, max_calls, model_override="", cooldown=6, label="GEMINI"):
+        from google import genai            # only runs that call Gemini need it
+        self._genai = genai
+        self.keys = list(keys)
+        self.max_calls = max_calls
+        self.model_override = model_override
+        self.cooldown = cooldown
+        self.label = label
+        self.stats = GeminiStats()
+        self.key_index = -1
+        self.client = None
+        self.model = None
+        self.dead_models = set()
+        self.stopped = False
+        if not self._rotate_key():
+            log.error("No usable Gemini model on any of the %d key(s).", len(self.keys))
+            self.stopped = True
+
+    def _rotate_key(self):
+        while self.key_index + 1 < len(self.keys):
+            self.key_index += 1
+            name, key = self.keys[self.key_index]
+            self.client = self._genai.Client(api_key=key)
+            self.dead_models = set()
+            self.stats.reset_backoff()
+            self.model = pick_model(self.client, override=self.model_override)
+            if self.model:
+                log.info("Gemini key %s, model %s", name, self.model)
+                return True
+            log.error("No usable Gemini model for key %s; trying the next.", name)
+        return False
+
+    @property
+    def key_name(self):
+        return self.keys[self.key_index][0] if 0 <= self.key_index < len(self.keys) else "-"
+
+    def call(self, prompt, temperature=0.2):
+        if self.stopped:
+            return None
+        if self.stats.requests >= self.max_calls:
+            log.info("Reached %s_MAX_GEMINI_CALLS=%d; no more Gemini calls this run.",
+                     self.label, self.max_calls)
+            self.stopped = True
+            return None
+        while True:
+            try:
+                started = time.time()
+                data = generate_json(self.client, self.model, prompt,
+                                     temperature=temperature, stats=self.stats)
+                log.info("Gemini call took %.0fs (prompt %d chars)", time.time() - started, len(prompt))
+                time.sleep(self.cooldown)
+                return data
+            except ModelUnavailable:
+                self.dead_models.add(self.model)
+                self.model = pick_model(self.client, exclude=self.dead_models,
+                                        override=self.model_override)
+                if self.model:
+                    log.info("Switched to Gemini model: %s", self.model)
+                    continue
+                log.error("Ran out of usable models on key %s.", self.key_name)
+            except DailyQuotaExhausted:
+                log.warning("Daily quota exhausted on key %s.", self.key_name)
+            except QuotaBlocked as exc:
+                log.error("Gemini key %s is blocked: %s", self.key_name, exc)
+            if not self._rotate_key():
+                log.error("No Gemini key can serve requests — stopping Gemini work.")
+                self.stopped = True
+                return None

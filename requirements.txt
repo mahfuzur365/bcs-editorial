@@ -11,6 +11,12 @@ trafilatura==2.2.0
 google-genai==2.23.0
 firebase-admin==7.5.0
 googlenewsdecoder==0.1.7
+# googlenewsdecoder imports selectolax.parser, which selectolax 1.0 (released
+# 2026-10-03) turned into an ImportError. Unpinned, every run since installed
+# 1.x, every Google News link failed to decode, and every gnews-only source
+# (Prothom Alo, Samakal, FE, Amar Desh, Bonik Barta...) was silently dropped
+# for two months. 0.4.13 is the last release that works (verified 2026-11-30).
+selectolax==0.4.13
 fastembed==0.9.1
 onnxruntime==1.32.0
 numpy==2.5.5

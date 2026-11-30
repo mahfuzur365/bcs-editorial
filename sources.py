@@ -1,27 +1,23 @@
 """
 Feed configuration for the daily editorial pipeline.
 
-Two feed types:
-  - "rss"   : a direct RSS/Atom feed URL (all URLs below verified working 2026-07).
-  - "gnews" : sources that block bots or have no public RSS. We query Google News
-              RSS scoped to their domain (site:domain when:1d) and decode the
-              redirect links with `googlenewsdecoder`. Best-effort: if decoding
-              fails for an item, that item is skipped, never the whole run.
+Three feed types:
+  - "rss"   : a direct RSS/Atom feed URL.
+  - "gnews" : sources with no usable feed. Google News RSS scoped to the paper's
+              OPINION-SECTION PATH (site:prothomalo.com/opinion when:1d), with
+              redirect links decoded by `googlenewsdecoder` (needs selectolax
+              0.4.x — see requirements.txt). If decoding fails for an item,
+              that item is skipped, never the whole run.
+  - "html"  : section pages scraped for article links (New Age).
 
 `origin` ("national" | "international") drives the app's paper toggle.
-`always_include=True` marks editorial/opinion feeds whose every item is relevant
-for BCS prep; other feeds are filtered by TOPIC_KEYWORDS.
 
-EDITORIAL-ONLY GATEKEEPING (three layers):
-  1. Every feed below targets the paper's opinion/editorial section where one
-     exists (verified 2026-07): Daily Star /opinion, Guardian /commentisfree,
-     TBS /analysis + /thoughts, Project Syndicate (all op-eds), Al Jazeera via
-     `path_filter` (its opinion URLs live under /opinions/).
-  2. gnews feeds get opinion keywords injected into the Google News query
-     (`terms`, defaulting per language; "" opts out for inherently analytical
-     outlets like WEF where titles rarely say "opinion").
-  3. Gemini classifies article TYPE before summarizing and rejects hard news
-     (see SUMMARY_PROMPT in main.py) — the final arbiter.
+EDITORIAL-ONLY GATEKEEPING. Until 2026-11-30 a Gemini call per article judged
+"opinion or hard news?"; that call is gone (the pipeline makes no per-article
+model calls at all — see main.py), so the gate is now the SOURCE itself: every
+feed below is an opinion section, a path-scoped query into one, or a path
+filter (Al Jazeera /opinions/). main.py also drops section index pages
+(prothomalo.com/opinion itself) by URL shape.
 """
 
 # Default opinion-section search terms for Google News queries.
@@ -31,120 +27,89 @@ GNEWS_OPINION_TERMS = {
 }
 
 FEEDS = [
+    # Since 2026-11-30 no model judges each article, so a source belongs here
+    # only if what it returns is opinion by construction — an opinion-section
+    # feed, or a Google News query scoped to an opinion-section PATH. Mixed news
+    # sources (Ittefaq, Jugantor, AP, Reuters, WEF, Down To Earth, SciDev) were
+    # dropped: without the old Gemini gate they would let hard news through,
+    # and most of them refused to be read anyway (403/401 on 2026-11-30).
+    # `kind` is the article type shown in the app when the URL does not say.
+
     # ---------------- Bangladeshi sources ----------------
     {"name": "The Daily Star", "type": "rss", "lang": "en", "origin": "national",
-     "url": "https://www.thedailystar.net/opinion/rss.xml",  # opinion section
-     "default_category": "Public Policy", "always_include": True},
-
-    # No opinion RSS → Google News scoped to the opinion-section URL PATH
-    # (verified: path-scoped site: queries work and return plenty of items).
+     "url": "https://www.thedailystar.net/opinion/rss.xml",
+     "default_category": "Public Policy", "kind": "op-ed"},
     {"name": "Prothom Alo", "type": "gnews", "lang": "bn", "origin": "national",
      "domain": "prothomalo.com/opinion", "terms": "",
-     "default_category": "Public Policy", "always_include": True},
-
+     "default_category": "Public Policy", "kind": "column"},
+    {"name": "Samakal", "type": "gnews", "lang": "bn", "origin": "national",
+     "domain": "samakal.com/opinion", "terms": "",
+     "default_category": "Public Policy", "kind": "column"},
     {"name": "Naya Diganta", "type": "gnews", "lang": "bn", "origin": "national",
      "domain": "dailynayadiganta.com/opinions", "terms": "",
-     "default_category": "Public Policy", "always_include": True},
-
-    # No opinion RSS (/opinion/feed 404s) → gnews with opinion keywords.
+     "default_category": "Public Policy", "kind": "column"},
     {"name": "Amar Desh", "type": "gnews", "lang": "bn", "origin": "national",
-     "domain": "dailyamardesh.com",
-     "default_category": "Public Policy"},
-
-    # No editorial RSS on the today. subdomain → gnews with opinion keywords.
+     "domain": "dailyamardesh.com/op-ed", "terms": "",
+     "default_category": "Public Policy", "kind": "op-ed"},
+    {"name": "bdnews24", "type": "gnews", "lang": "bn", "origin": "national",
+     "domain": "bangla.bdnews24.com/opinion", "terms": "",
+     "default_category": "Public Policy", "kind": "op-ed"},
+    # Added 2026-11-30 after a readability check of more papers' opinion
+    # sections (Kalbela and Daily Sun were found but refuse to be read;
+    # Desh Rupantor, Daily Observer and Manab Zamin's opinion pages do not
+    # reach Google News).
+    {"name": "Ajker Patrika", "type": "gnews", "lang": "bn", "origin": "national",
+     "domain": "ajkerpatrika.com/op-ed", "terms": "",
+     "default_category": "Public Policy", "kind": "op-ed"},
+    {"name": "Bangla Tribune", "type": "gnews", "lang": "bn", "origin": "national",
+     "domain": "banglatribune.com/columns", "terms": "",
+     "default_category": "Public Policy", "kind": "column"},
+    {"name": "Dhaka Tribune", "type": "gnews", "lang": "en", "origin": "national",
+     "domain": "dhakatribune.com/opinion", "terms": "",
+     "default_category": "Public Policy", "kind": "op-ed"},
     {"name": "The Financial Express", "type": "gnews", "lang": "en", "origin": "national",
-     "domain": "thefinancialexpress.com.bd",
-     "default_category": "Economy"},
-
+     "domain": "today.thefinancialexpress.com.bd/editorial", "terms": "",
+     "default_category": "Economy", "kind": "editorial"},
     {"name": "The Business Standard (Analysis)", "type": "rss", "lang": "en",
-     "origin": "national",
-     "url": "https://www.tbsnews.net/analysis/rss.xml",  # analysis section
-     "default_category": "Economy", "always_include": True},
-
+     "origin": "national", "url": "https://www.tbsnews.net/analysis/rss.xml",
+     "default_category": "Economy", "kind": "analysis"},
     {"name": "The Business Standard (Thoughts)", "type": "rss", "lang": "en",
-     "origin": "national",
-     "url": "https://www.tbsnews.net/thoughts/rss.xml",  # op-ed section
-     "default_category": "Public Policy", "always_include": True},
-
+     "origin": "national", "url": "https://www.tbsnews.net/thoughts/rss.xml",
+     "default_category": "Public Policy", "kind": "op-ed"},
     {"name": "TBS Bangla (মতামত)", "type": "rss", "lang": "bn", "origin": "national",
      "url": "https://www.tbsnews.net/bangla/opinion/rss.xml",
-     "default_category": "Public Policy", "always_include": True},
-
+     "default_category": "Public Policy", "kind": "op-ed"},
     # Bonik Barta spreads opinion over three sections → custom multi-path query.
     {"name": "Bonik Barta", "type": "gnews", "lang": "bn", "origin": "national",
      "query": "site:bonikbarta.com/editorial OR site:bonikbarta.com/categories/opinion "
               "OR site:bonikbarta.com/categories/article",
-     "default_category": "Economy", "always_include": True},
-
+     "default_category": "Economy", "kind": "column"},
     # New Age: no RSS anywhere and Google News does not index newagebd.net →
     # scrape article links straight off the section pages.
     {"name": "New Age (Editorial)", "type": "html", "lang": "en", "origin": "national",
      "page": "https://www.newagebd.net/articlelist/25/editorial",
      "link_pattern": r"https://www\.newagebd\.net/post/editorial/[^\"'\s<>]+",
-     "default_category": "Public Policy", "always_include": True},
-
+     "default_category": "Public Policy", "kind": "editorial"},
     {"name": "New Age (Opinion)", "type": "html", "lang": "en", "origin": "national",
      "page": "https://www.newagebd.net/articlelist/54/Opinion",
      "link_pattern": r"https://www\.newagebd\.net/post/opinion/[^\"'\s<>]+",
-     "default_category": "Public Policy", "always_include": True},
-
-    # Samakal & Ittefaq serve their RSS fine to home IPs but 403 requests
-    # coming from GitHub Actions datacenter IPs → Google News fallback,
-    # path-scoped to Samakal's opinion section.
-    {"name": "Samakal", "type": "gnews", "lang": "bn", "origin": "national",
-     "domain": "samakal.com/opinion", "terms": "",
-     "default_category": "Public Policy", "always_include": True},
-
-    {"name": "Ittefaq", "type": "gnews", "lang": "bn", "origin": "national",
-     "domain": "ittefaq.com.bd",
-     "default_category": "Public Policy"},
-
-    {"name": "Jugantor", "type": "gnews", "lang": "bn", "origin": "national",
-     "domain": "jugantor.com",
-     "default_category": "Public Policy"},
+     "default_category": "Public Policy", "kind": "op-ed"},
 
     # ---------------- International sources ----------------
-    # Guardian opinion section (replaces the world/environment news feeds —
-    # those served hard news; categories still come from keyword matching).
-    {"name": "The Guardian", "type": "rss", "lang": "en", "origin": "international",
-     "url": "https://www.theguardian.com/commentisfree/rss",
-     "default_category": "World Politics", "always_include": True},
-
     # No opinion-only feed exists; all.xml + path filter keeps only /opinions/.
     {"name": "Al Jazeera", "type": "rss", "lang": "en", "origin": "international",
-     "url": "https://www.aljazeera.com/xml/rss/all.xml",
-     "path_filter": "/opinions/",
-     "default_category": "World Politics", "always_include": True},
-
-    # AP is a hard-news wire; only its occasional analysis pieces can pass the
-    # gate, so expect few or zero items from it.
-    {"name": "AP News", "type": "gnews", "lang": "en", "origin": "international",
-     "domain": "apnews.com",
-     "default_category": "World Politics"},
-
-    {"name": "Reuters", "type": "gnews", "lang": "en", "origin": "international",
-     "domain": "reuters.com",
-     "terms": "(breakingviews OR analysis OR opinion OR commentary)",
-     "default_category": "World Politics"},
-
+     "url": "https://www.aljazeera.com/xml/rss/all.xml", "path_filter": "/opinions/",
+     "default_category": "World Politics", "kind": "op-ed"},
     {"name": "Project Syndicate", "type": "rss", "lang": "en", "origin": "international",
-     "url": "https://www.project-syndicate.org/rss",  # op-eds by nature
-     "default_category": "World Politics", "always_include": True},
-
-    # WEF/SciDev/DTE publish analytical commentary whose titles rarely contain
-    # "opinion" — injecting terms would starve them, so opt out ("") and let
-    # the Gemini gate judge each piece.
-    {"name": "WEF Agenda", "type": "gnews", "lang": "en", "origin": "international",
-     "domain": "weforum.org", "terms": "",
-     "default_category": "Economy"},
-
-    {"name": "SciDev.Net", "type": "gnews", "lang": "en", "origin": "international",
-     "domain": "scidev.net", "terms": "",
-     "default_category": "Environment"},
-
-    {"name": "Down To Earth", "type": "gnews", "lang": "en", "origin": "international",
-     "domain": "downtoearth.org.in", "terms": "",
-     "default_category": "Environment"},
+     "url": "https://www.project-syndicate.org/rss",
+     "default_category": "World Politics", "kind": "op-ed"},
+    # Analysis outlets, verified readable 2026-11-30.
+    {"name": "The Diplomat", "type": "rss", "lang": "en", "origin": "international",
+     "url": "https://thediplomat.com/feed/",
+     "default_category": "Geopolitics", "kind": "analysis"},
+    {"name": "The Conversation", "type": "rss", "lang": "en", "origin": "international",
+     "url": "https://theconversation.com/global/articles.atom",
+     "default_category": "World Politics", "kind": "analysis"},
 ]
 
 # Keyword → category matching (checked against feed-item title + summary).

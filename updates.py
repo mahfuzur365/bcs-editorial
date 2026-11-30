@@ -84,13 +84,10 @@ import re
 import sys
 import time
 
-from google import genai
-
 from common import (
     log, init_firebase, fetch_feed, gnews_search_url, resolve_gnews_link,
     extract_article, plain_text, looks_mojibake, entry_age_hours, today_bst,
-    period_fields, pick_model, generate_json, gemini_keys, GeminiStats,
-    ModelUnavailable, DailyQuotaExhausted, QuotaBlocked,
+    period_fields, gemini_keys, GeminiSession,
 )
 from update_sources import (
     EXAM_QUERIES, NEWS_FEEDS, PAPER_FEEDS, PAPER_SEARCHES, PAPER_FACT_TERMS,
@@ -347,70 +344,12 @@ def _int(v, default=None):
 # ----------------------------------------------------------------------------
 # Gemini session: key rotation, model fall-through, request budget
 # ----------------------------------------------------------------------------
-class Gemini:
-    """One Gemini 'session' for a run. `call()` returns parsed JSON or None and
-    never raises for quota trouble — it rotates keys/models itself and sets
-    `stopped` when nothing can serve requests any more."""
+class Gemini(GeminiSession):
+    """This pipeline's Gemini session (common.GeminiSession), on its own keys."""
 
     def __init__(self):
-        self.stats = GeminiStats()
-        self.key_index = -1
-        self.client = None
-        self.model = None
-        self.dead_models = set()
-        self.stopped = False
-        if not self._rotate_key():
-            log.error("No usable Gemini model on any of the %d key(s).", len(API_KEYS))
-            self.stopped = True
-
-    def _rotate_key(self):
-        while self.key_index + 1 < len(API_KEYS):
-            self.key_index += 1
-            name, key = API_KEYS[self.key_index]
-            self.client = genai.Client(api_key=key)
-            self.dead_models = set()
-            self.stats.reset_backoff()
-            self.model = pick_model(self.client, override=GEMINI_MODEL)
-            if self.model:
-                log.info("Gemini key %s, model %s", name, self.model)
-                return True
-            log.error("No usable Gemini model for key %s; trying the next.", name)
-        return False
-
-    @property
-    def key_name(self):
-        return API_KEYS[self.key_index][0] if 0 <= self.key_index < len(API_KEYS) else "-"
-
-    def call(self, prompt, temperature=0.2):
-        if self.stopped:
-            return None
-        if self.stats.requests >= MAX_GEMINI_CALLS:
-            log.info("Reached UPDATES_MAX_GEMINI_CALLS=%d; no more Gemini calls this run.",
-                     MAX_GEMINI_CALLS)
-            self.stopped = True
-            return None
-        while True:
-            try:
-                data = generate_json(self.client, self.model, prompt,
-                                     temperature=temperature, stats=self.stats)
-                time.sleep(GEMINI_COOLDOWN_SECONDS)
-                return data
-            except ModelUnavailable:
-                self.dead_models.add(self.model)
-                self.model = pick_model(self.client, exclude=self.dead_models,
-                                        override=GEMINI_MODEL)
-                if self.model:
-                    log.info("Switched to Gemini model: %s", self.model)
-                    continue
-                log.error("Ran out of usable models on key %s.", self.key_name)
-            except DailyQuotaExhausted:
-                log.warning("Daily quota exhausted on key %s.", self.key_name)
-            except QuotaBlocked as exc:
-                log.error("Gemini key %s is blocked: %s", self.key_name, exc)
-            if not self._rotate_key():
-                log.error("No Gemini key can serve requests — stopping Gemini work.")
-                self.stopped = True
-                return None
+        super().__init__(API_KEYS, MAX_GEMINI_CALLS, GEMINI_MODEL,
+                         cooldown=GEMINI_COOLDOWN_SECONDS, label="UPDATES")
 
 
 # ----------------------------------------------------------------------------

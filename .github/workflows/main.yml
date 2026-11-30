@@ -28,7 +28,7 @@ jobs:
     # its own budget (GEMINI_SLEEP_BUDGET) and stops the run instead. Keeping
     # this tight means a genuine hang shows up as a timeout the same morning
     # rather than hiding inside a plausible-looking 45-minute job.
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -64,20 +64,15 @@ jobs:
           # call, and mainly when cost matters, i.e. on a funded key.
 
           # Measured 2026-09-12: a free-tier key on this account serves
-          # ~10-16 requests/day before Google returns a per-day 429, while
-          # MAX_TOTAL=15 needed ~20 and could never finish.
+          # ~10-16 requests/day before Google returns a per-day 429 — which is
+          # why the old one-call-per-article design (MAX_TOTAL 6-15 needing
+          # ~20-25 requests) never finished and kept hitting the job timeout.
           #
-          # MAX_GEMINI_CALLS is NOT sized from articles. The first free-tier
-          # run spent 13 requests to save 2, because Google returned eight 503s
-          # and each costs three attempts. GeminiStats counts real requests, so
-          # server flakiness draws on this budget. Keep it well above the
-          # per-day ceiling and let Google's 429 be what stops the run — that
-          # path is handled cleanly now — rather than capping ourselves early.
-          #
-          # Deliberate free-tier settings, not limits of the pipeline. On a
-          # funded key: MAX_TOTAL 15, MAX_GEMINI_CALLS 40.
-          MAX_TOTAL: "6"
-          MAX_GEMINI_CALLS: "25"
+          # Since 2026-11-30 articles are saved with NO model call; Gemini only
+          # writes the day's analysis — 3 requests. MAX_GEMINI_CALLS leaves room
+          # for in-call retries (a 503 costs up to three attempts).
+          MAX_TOTAL: "40"
+          MAX_GEMINI_CALLS: "8"
         run: python main.py
 
   # GitHub disables scheduled workflows in a public repo after 60 days without
