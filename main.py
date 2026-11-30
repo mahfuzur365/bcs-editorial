@@ -79,8 +79,9 @@ RECENCY_HOURS = 36
 MIN_ARTICLE_CHARS = 600
 GEMINI_COOLDOWN_SECONDS = 6
 
-DIGEST_MAX_ARTICLES = 24        # articles sent to the analysis call
-DIGEST_ARTICLE_CHARS = 5000     # per article, in that call
+DIGEST_MAX_ARTICLES = 40        # articles sent to the analysis call (two runs bring 40-60 a day)
+DIGEST_REBUILD_NEW = 2          # new articles since the analysis that trigger a rebuild
+DIGEST_ARTICLE_CHARS = 3500     # per article — an opinion piece argues its case up front
 DIGEST_RETENTION_DAYS = 365
 
 TODAY = today_bst()  # Bangladesh Standard Time — the app's notion of "today"
@@ -591,7 +592,8 @@ def build_digest(db, gem, items):
 
 
 def digest_needed(db, items):
-    """Build when there is none for today, or several articles arrived since."""
+    """Build when there is none for today, or DIGEST_REBUILD_NEW+ articles
+    arrived since (the evening run) — so the day's later pieces reach it too."""
     if len(items) < DIGEST_MIN_ARTICLES:
         log.info("Daily analysis: only %d article(s) today (need %d); skipped.",
                  len(items), DIGEST_MIN_ARTICLES)
@@ -600,7 +602,7 @@ def digest_needed(db, items):
     if not snap.exists:
         return True
     had = (snap.to_dict() or {}).get("articleCount", 0)
-    if len(items) >= had + 3:
+    if len(items) >= had + DIGEST_REBUILD_NEW:
         log.info("Daily analysis: %d articles now, %d when it was written; rebuilding.", len(items), had)
         return True
     log.info("Daily analysis for %s is up to date.", TODAY)

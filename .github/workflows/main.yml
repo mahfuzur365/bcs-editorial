@@ -9,7 +9,7 @@ on:
     #   22:17 UTC = 04:17 BST — the print edition's editorials and op-eds,
     #     online by early morning; builds the day's analysis
     #   12:17 UTC = 18:17 BST — pieces published during the day; the analysis
-    #     is rebuilt only if 3+ new articles arrived (main.py digest_needed)
+    #     is rebuilt with all the day's pieces if 2+ new articles arrived
     # Collecting costs no Gemini requests, so the second run is free unless it
     # rebuilds the analysis (3 more; still inside the key's ~10-16 a day).
     #
