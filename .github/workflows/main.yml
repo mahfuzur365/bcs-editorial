@@ -22,7 +22,14 @@ on:
     - cron: "17 22 * * *"
     - cron: "47 5 * * *"
     - cron: "47 10 * * *"
-  workflow_dispatch: {}         # manual "Run workflow" button for testing
+  # Also started by an outside cron (cron-job.org) through the API at exact
+  # times — GitHub's own schedule ran 4-6 h late or not at all in Nov 2026.
+  workflow_dispatch:
+    inputs:
+      analysis:
+        description: "1 = write/rebuild the daily analysis, 0 = collect articles only"
+        required: false
+        default: "1"
 
 concurrency:
   group: daily-editorials
@@ -64,7 +71,7 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           # The 04:17 BST run only collects; the others (and manual runs) may
           # write the analysis. See the schedule comment above.
-          EDITORIAL_ANALYSIS: ${{ github.event.schedule == '17 22 * * *' && '0' || '1' }}
+          EDITORIAL_ANALYSIS: ${{ github.event.schedule == '17 22 * * *' && '0' || inputs.analysis || '1' }}
 
           # ---- free-tier budget -------------------------------------------
           # GEMINI_MODEL is deliberately NOT set. Pinning looks like the right
