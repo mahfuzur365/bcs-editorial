@@ -1,23 +1,27 @@
-# Daily editorial pipeline — runs at 05:00 Bangladesh time (23:00 UTC).
-# Free tier: GitHub Actions public repos have unlimited minutes;
-# this run takes ~5 minutes.
+# Daily editorial pipeline — collects at 04:17, 11:47 and 16:47 Bangladesh time;
+# the Gemini analysis is written at 11:47 (rebuilt at 16:47 if needed).
+# Free tier: GitHub Actions public repos have unlimited minutes.
 name: daily-editorials
 
 on:
   schedule:
-    # Two runs a day (Bangladesh is UTC+6):
+    # Three runs a day (Bangladesh is UTC+6):
     #   22:17 UTC = 04:17 BST — the print edition's editorials and op-eds,
-    #     online by early morning; builds the day's analysis
-    #   12:17 UTC = 18:17 BST — pieces published during the day; the analysis
-    #     is rebuilt with all the day's pieces if 2+ new articles arrived
-    # Collecting costs no Gemini requests, so the second run is free unless it
-    # rebuilds the analysis (3 more; still inside the key's ~10-16 a day).
+    #     online by early morning. Saves articles only: NO Gemini.
+    #   05:47 UTC = 11:47 BST — collects again and writes the day's analysis.
+    #   10:47 UTC = 16:47 BST — collects again; rebuilds the analysis if 2+
+    #     new articles arrived.
+    # Gemini runs only while the US is asleep (11:00-17:00 BST = 01:00-07:00
+    # New York): a 503 "high demand" killed a 12:03 BST call on 2026-12-01 and
+    # demand peaks in US office hours. Analysis needs 3 requests (6 with the
+    # rebuild), inside the key's ~10-16 a day.
     #
     # Odd minutes on purpose: GitHub starts scheduled runs late under load,
     # worst on the hour. The old 23:00 slot actually started 02:24-06:45 UTC
     # (08:24-12:45 BST) through November 2026.
     - cron: "17 22 * * *"
-    - cron: "17 12 * * *"
+    - cron: "47 5 * * *"
+    - cron: "47 10 * * *"
   workflow_dispatch: {}         # manual "Run workflow" button for testing
 
 concurrency:
@@ -58,6 +62,9 @@ jobs:
           # allowance. Rotation retries the same article, so nothing is lost.
           GEMINI_API_KEY_FALLBACK: ${{ secrets.GEMINI_API_KEY_FALLBACK }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          # The 04:17 BST run only collects; the others (and manual runs) may
+          # write the analysis. See the schedule comment above.
+          EDITORIAL_ANALYSIS: ${{ github.event.schedule == '17 22 * * *' && '0' || '1' }}
 
           # ---- free-tier budget -------------------------------------------
           # GEMINI_MODEL is deliberately NOT set. Pinning looks like the right

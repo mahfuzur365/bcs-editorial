@@ -682,6 +682,11 @@ def main():
     if saved:
         write_showcase(db, items)
 
+    # The early-morning run only collects: Gemini calls wait for the 11:47 BST
+    # run, when US demand (and 503 "high demand") is lowest. See main.yml.
+    if os.environ.get("EDITORIAL_ANALYSIS", "1") == "0":
+        log.info("Collect-only run (EDITORIAL_ANALYSIS=0); the analysis is written later today.")
+        return
     if not digest_needed(db, items):
         return
     keys = gemini_keys("GEMINI_API_KEY", "GEMINI_API_KEY_FALLBACK")

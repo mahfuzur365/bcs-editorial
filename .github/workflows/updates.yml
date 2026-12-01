@@ -1,8 +1,8 @@
-# Current-affairs aggregator — COLLECTS 4x a day, WRITES twice, you APPROVE daily.
+# Current-affairs aggregator — COLLECTS 5x a day, WRITES twice, you APPROVE daily.
 #
-#   collect  07:00, 11:00, 16:00, 19:00 Bangladesh time — headlines from every
+#   collect  07:00, 19:00, 23:00 Bangladesh time — headlines from every
 #            source into the pool. No Gemini at all.
-#   process  14:00 and 21:30 Bangladesh time — one more collect, group the
+#   process  11:00 and 15:30 Bangladesh time — one more collect, group the
 #            headlines into stories with a local embedding model (free), one
 #            Gemini call to pick the exam-worthy events, then one Gemini
 #            call per THREE events for their cited notes + MCQs. Every event
@@ -22,9 +22,13 @@ on:
   schedule:
     # Bangladesh is UTC+6. GitHub may start a scheduled run late (observed
     # 1.5-2.7 h) or skip one; overlapping search windows absorb that.
-    - cron: "0 1,5,10,13 * * *"    # collect
-    - cron: "0 8 * * *"            # process (14:00)
-    - cron: "30 15 * * *"          # process (21:30)
+    - cron: "7 1,13,17 * * *"     # collect (07:07, 19:07, 23:07)
+    - cron: "7 5 * * *"           # process (11:07)
+    - cron: "37 9 * * *"          # process (15:37)
+    # Gemini runs only while the US is asleep (11:00-17:00 BST = 01:00-07:00
+    # New York). A 503 "high demand" killed the 12:03 BST run on 2026-12-01,
+    # and demand peaks in US office hours. Odd minutes: GitHub delays on-the-hour
+    # runs most.
   workflow_dispatch:            # manual "Run workflow" button
     inputs:
       mode:
@@ -91,9 +95,9 @@ jobs:
           # GEMINI_MODEL is deliberately unset — see main.yml. gemini-2.5-flash
           # is not callable by these keys, so pinning it only burned a request
           # per key before pick_model fell through to the alias anyway.
-          # The 14:00 and 21:30 crons write notes; the other crons collect. A
+          # The 11:07 and 15:37 crons write notes; the other crons collect. A
           # manual run defaults to process.
-          MODE: ${{ (github.event.schedule == '30 15 * * *' || github.event.schedule == '0 8 * * *') && 'process' || (github.event_name == 'workflow_dispatch' && (inputs.mode || 'process')) || 'collect' }}
+          MODE: ${{ (github.event.schedule == '37 9 * * *' || github.event.schedule == '7 5 * * *') && 'process' || (github.event_name == 'workflow_dispatch' && (inputs.mode || 'process')) || 'collect' }}
         run: python updates.py "$MODE"
 
   # GitHub disables scheduled workflows in a public repo after 60 days without
