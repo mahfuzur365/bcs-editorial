@@ -391,6 +391,17 @@ ANALYSIS_PROMPT = (
     "English.\n\n"
     "Rules: issues and perspectives come ONLY from what the pieces say. Cite only "
     "piece numbers that exist. No hard news recap — this is about the arguments.\n\n"
+    "BALANCE: BCS written papers give international affairs as much weight as "
+    "Bangladesh affairs. Pieces tagged [WORLD] are on geopolitics, international "
+    "relations, the world order, wars and diplomacy. Whenever any piece covers "
+    "them, at least TWO of the issues must be international — great-power "
+    "rivalry, regional geopolitics (South Asia, Indo-Pacific, Bay of Bengal), the "
+    "changing world order and multilateral bodies, wars and peace processes, and "
+    "above all BANGLADESH'S FOREIGN RELATIONS (India, China, the US, Myanmar and "
+    "the Rohingya, the Gulf, the EU, Japan; trade, water, border, connectivity). "
+    "For those, exam_angle names the IR concept involved (balance of power, "
+    "strategic autonomy, soft power, multilateralism…). Include IR terms among "
+    "the concepts.\n\n"
     "Respond ONLY with valid JSON in exactly this shape:\n"
     '{"overview": "...", "notable": [{"a": 1, "why": "..."}], '
     '"issues": [{"title": "...", "summary": "...", "perspectives": [{"a": 1, "view": "..."}], '
@@ -406,29 +417,54 @@ QA_BN_PROMPT = (
     "set in BCS written papers (Bangladesh affairs, international affairs, "
     "economics and governance) — each worth 10 to 15 marks — on today's most "
     "examinable issues and concepts, with a MODEL ANSWER for each, in BENGALI.\n\n"
-    "Each answer: 250 to 400 words, structured as an introduction (ভূমিকা), 2 to 4 "
-    "body sections each with a short heading, and a conclusion (উপসংহার). Use the "
-    "facts and figures the analysis gives, cite piece numbers like [2] where a "
-    "fact comes from a piece, and add standard background a good candidate would "
-    "know. Write in formal exam Bengali. Questions should read like real BCS "
-    "questions (\"… আলোচনা করুন।\", \"… বিশ্লেষণ করুন।\", \"… মূল্যায়ন করুন।\").\n\n"
+    "At least ONE question (TWO when the analysis has two or more international "
+    "issues) must be on international affairs — geopolitics, the world order or "
+    "Bangladesh's foreign relations — with area \"international\".\n\n"
+    "Write every answer by the FOCUS WRITING method BCS examiners reward:\n"
+    "• Answer exactly what the question's verb asks (আলোচনা / বিশ্লেষণ / মূল্যায়ন / "
+    "তুলনা) and cover every part of a multi-part question; length fits the marks "
+    "(about 350 to 500 words for 15 marks).\n"
+    "• intro (ভূমিকা): 3 to 4 sentences that place the topic in today's context "
+    "and state the answer's line. quote: one relevant, REAL and correctly "
+    "attributed quotation (a leader, scholar, constitution article, treaty or UN "
+    "document) — an empty string if you are not sure it is genuine.\n"
+    "• sections: 3 to 5, each with a short, specific heading (never just "
+    "\"আলোচনা\") and 2 to 4 tight points or sentences under it. Back claims with "
+    "data — figure, year and source (e.g. \"বিশ্বব্যাংক, ২০২৫\") — from the "
+    "analysis or well-established facts; never invent numbers. Bring in the "
+    "relevant framework: constitution articles, laws, SDGs, the Perspective Plan "
+    "or Delta Plan, treaties, UN resolutions, IR theory.\n"
+    "• table: where a comparison, timeline or set of figures reads better as a "
+    "table, give that section a table {\"columns\": [...], \"rows\": [[...]]} "
+    "(2 to 4 columns, 2 to 6 rows); one or two tables per answer at most.\n"
+    "• recommendations: 3 to 5 short, concrete, actionable suggestions (সুপারিশ / "
+    "করণীয়).\n"
+    "• conclusion (উপসংহার): 2 to 3 forward-looking sentences, ending on "
+    "Bangladesh's interest.\n"
+    "Cite piece numbers like [2] where a fact comes from a piece. Formal exam "
+    "Bengali. Questions should read like real BCS questions (\"… আলোচনা করুন।\", "
+    "\"… বিশ্লেষণ করুন।\", \"… মূল্যায়ন করুন।\").\n\n"
     "Respond ONLY with valid JSON in exactly this shape:\n"
     '{"questions": [{"question": "...", "marks": 15, "area": "bangladesh|international|'
-    'economy|governance|other", "answer": {"intro": "...", "sections": [{"heading": "...", '
-    '"text": "..."}], "conclusion": "..."}, "a": [1, 2]}]}\n\n'
+    'economy|governance|other", "answer": {"intro": "...", "quote": "...", "sections": '
+    '[{"heading": "...", "text": "...", "table": {"columns": ["..."], "rows": [["..."]]}}], '
+    '"recommendations": ["..."], "conclusion": "..."}, "a": [1, 2]}]}\n'
+    '("table" only on the sections that have one.)\n\n'
     "ANALYSIS:\n{analysis}"
 )
 
 QA_EN_PROMPT = (
     "Below are BCS written-exam questions with model answers in Bengali. Render "
     "every question and answer in natural, exam-quality ENGLISH — the same number "
-    "of questions in the same order, the same structure (intro, the same body "
-    "sections with headings, conclusion), the same facts, marks and piece "
-    "citations like [2]. Write it as a strong candidate would in English, not as "
-    "a word-for-word translation.\n\n"
+    "of questions in the same order, the same structure (intro, quote, the same "
+    "body sections with headings and any tables, recommendations, conclusion), "
+    "the same facts, marks and piece citations like [2]. A quotation first said "
+    "in English goes back to its original wording. Write it as a strong "
+    "candidate would in English, not as a word-for-word translation.\n\n"
     "Respond ONLY with valid JSON in exactly the same shape as the input:\n"
     '{"questions": [{"question": "...", "marks": 15, "area": "...", "answer": {"intro": "...", '
-    '"sections": [{"heading": "...", "text": "..."}], "conclusion": "..."}, "a": [1]}]}\n\n'
+    '"quote": "...", "sections": [{"heading": "...", "text": "...", "table": {"columns": [], '
+    '"rows": []}}], "recommendations": ["..."], "conclusion": "..."}, "a": [1]}]}\n\n'
     "INPUT:\n{qa}"
 )
 
@@ -489,6 +525,24 @@ def clean_analysis(data, n):
             "issues": issues[:6], "concepts": concepts[:8], "vocabulary": vocab[:25]}
 
 
+def _clean_table(t):
+    """{columns, rows}: 2-5 columns, 1-8 rows, each row padded or cut to the
+    column count — or None."""
+    if not isinstance(t, dict):
+        return None
+    cols = [_text(c, 120) for c in (t.get("columns") or []) if _text(c, 120)][:5]
+    if len(cols) < 2:
+        return None
+    rows = []
+    for r in t.get("rows") or []:
+        if isinstance(r, list):
+            cells = [_text(c, 300) for c in r][:len(cols)]
+            cells += [""] * (len(cols) - len(cells))
+            if any(cells):
+                rows.append(cells)
+    return {"columns": cols, "rows": rows[:8]} if rows else None
+
+
 def clean_qa(data, n):
     """Questions with a complete answer (intro, ≥1 section, conclusion)."""
     if not isinstance(data, dict):
@@ -498,15 +552,28 @@ def clean_qa(data, n):
         if not isinstance(q, dict) or not isinstance(q.get("answer"), dict):
             continue
         ans = q["answer"]
-        sections = [{"heading": _text(s.get("heading"), 200), "text": _text(s.get("text"), 4000)}
-                    for s in ans.get("sections") or [] if isinstance(s, dict) and _text(s.get("text"))]
+        sections = []
+        for s in ans.get("sections") or []:
+            if not isinstance(s, dict):
+                continue
+            table = _clean_table(s.get("table"))
+            if not (_text(s.get("text")) or table):
+                continue
+            sec = {"heading": _text(s.get("heading"), 200), "text": _text(s.get("text"), 4000)}
+            if table:
+                sec["table"] = table
+            sections.append(sec)
         question, intro, conclusion = _text(q.get("question"), 600), _text(ans.get("intro")), _text(ans.get("conclusion"))
         if question and intro and sections and conclusion:
             marks = _int(q.get("marks"))
             out.append({"question": question,
                         "marks": marks if marks in range(5, 21) else 15,
                         "area": _text(q.get("area"), 40) or "other",
-                        "answer": {"intro": intro, "sections": sections[:5], "conclusion": conclusion},
+                        "answer": {"intro": intro, "quote": _text(ans.get("quote"), 400),
+                                   "sections": sections[:6],
+                                   "recommendations": [_text(r, 400) for r in (ans.get("recommendations") or [])
+                                                       if isinstance(r, str) and _text(r)][:6],
+                                   "conclusion": conclusion},
                         "a": _refs(q.get("a"), n)})
     return out[:4] or None
 
@@ -525,18 +592,68 @@ def todays_articles(col):
     return items
 
 
-def pick_for_digest(items):
-    """Up to DIGEST_MAX_ARTICLES, spread across papers: each paper's pieces
-    take turns, national first, so one prolific source cannot fill the call."""
+WORLD_CATEGORIES = {"World Politics", "Geopolitics", "War & Peace"}
+DIGEST_WORLD_SEATS = 16         # of DIGEST_MAX_ARTICLES, kept for world affairs
+
+
+def is_world(it):
+    """An international paper, or a Bangladeshi piece on world affairs."""
+    return it["origin"] == "international" or it.get("category") in WORLD_CATEGORIES
+
+
+def _round_robin(items, limit):
+    """Each paper's pieces take turns, so one prolific source cannot fill the call."""
     by_paper = {}
-    for it in sorted(items, key=lambda i: (i["origin"] != "national", i["source"])):
-        if it["fullText"]:
-            by_paper.setdefault(it["source"], []).append(it)
+    for it in sorted(items, key=lambda i: i["source"]):
+        by_paper.setdefault(it["source"], []).append(it)
     queues, out = list(by_paper.values()), []
-    while len(out) < DIGEST_MAX_ARTICLES and any(queues):
+    while len(out) < limit and any(queues):
         for q in queues:
-            if q and len(out) < DIGEST_MAX_ARTICLES:
+            if q and len(out) < limit:
                 out.append(q.pop(0))
+    return out
+
+
+def pick_for_digest(items):
+    """Up to DIGEST_MAX_ARTICLES. World-affairs pieces take up to
+    DIGEST_WORLD_SEATS seats first: with 17 national papers to 4 international
+    ones they were crowded out, and BCS weighs international affairs as heavily
+    as Bangladesh affairs. National pieces fill the rest."""
+    usable = [it for it in items if it["fullText"]]
+    world = _round_robin([it for it in usable if is_world(it)], DIGEST_WORLD_SEATS)
+    taken = {it["id"] for it in world}
+    rest = _round_robin([it for it in usable if it["id"] not in taken],
+                        DIGEST_MAX_ARTICLES - len(world))
+    return rest + world
+
+
+def english_qa(gem, qa_bn, n):
+    """English versions, two questions per request. One call for all four long
+    answers came back unusable (2026-12-01: no English at all). A batch that
+    fails is retried a question at a time; the set is kept only when every
+    question has its English twin, so the app's toggle never pairs the wrong
+    answers."""
+    def render(batch):
+        got = clean_qa(gem.call(QA_EN_PROMPT.replace("{qa}", json.dumps({"questions": batch}, ensure_ascii=False)),
+                                temperature=0.3), n)
+        return got if got and len(got) == len(batch) else None
+
+    out = []
+    for i in range(0, len(qa_bn), 2):
+        batch = qa_bn[i:i + 2]
+        got = render(batch)
+        if got is None and len(batch) > 1:
+            got = []
+            for q in batch:
+                one = render([q])
+                if one is None:
+                    got = None
+                    break
+                got += one
+        if got is None:
+            log.warning("English Q&A: question %d failed; the app shows Bengali only.", i + 1)
+            return None
+        out += got
     return out
 
 
@@ -544,7 +661,8 @@ def build_digest(db, gem, items):
     """Three Gemini requests → editorial_digests/{TODAY}. True when saved."""
     pieces = pick_for_digest(items)
     n = len(pieces)
-    sections = [f"[{k}] {p['source']} — {p['title']}\n{p['fullText'][:DIGEST_ARTICLE_CHARS]}"
+    sections = [f"[{k}]{' [WORLD]' if is_world(p) else ''} {p['source']} — {p['title']}\n"
+                f"{p['fullText'][:DIGEST_ARTICLE_CHARS]}"
                 for k, p in enumerate(pieces, 1)]
     analysis = clean_analysis(gem.call(ANALYSIS_PROMPT.replace("{n}", str(n))
                                        .replace("{pieces}", "\n\n".join(sections)),
@@ -562,13 +680,7 @@ def build_digest(db, gem, items):
                               temperature=0.4), n)
     qa_en = None
     if qa_bn:
-        qa_en = clean_qa(gem.call(QA_EN_PROMPT.replace("{qa}", json.dumps({"questions": qa_bn}, ensure_ascii=False)),
-                                  temperature=0.3), n)
-        # An English set that lost questions or reordered them would pair the
-        # wrong answers in the app's language toggle — drop it rather.
-        if qa_en and len(qa_en) != len(qa_bn):
-            log.warning("English Q&A has %d questions for %d Bengali; dropping it.", len(qa_en), len(qa_bn))
-            qa_en = None
+        qa_en = english_qa(gem, qa_bn, n)
     else:
         log.warning("Daily analysis: no usable Bengali questions; saving the analysis alone.")
 
