@@ -1,0 +1,56 @@
+# One outside cron job (cron-job.org) starts THIS workflow at :10 past the
+# hours 04, 07, 11, 15, 16, 19 and 23 Bangladesh time. It looks at the clock and
+# starts the right pipeline run — so only one cron job needs setting up, and
+# the timetable lives here, in code.
+#
+# Why not GitHub's own `schedule:`: in Nov 2026 it started runs 4-6 h late and
+# skipped some outright. Gemini work is kept to 11:00-17:00 BST, while the US
+# is asleep (fewer 503 "high demand" errors).
+#
+#   04:10  editorial      collect articles only (no Gemini)
+#   07:10  current-affairs collect
+#   11:10  current-affairs process   +  editorial collect + daily analysis
+#   15:10  current-affairs process
+#   16:10  editorial      collect + rebuild the analysis if 2+ new pieces
+#   19:10  current-affairs collect
+#   23:10  current-affairs collect
+#
+# The GITHUB_TOKEN may start workflow_dispatch runs (GitHub's one exception to
+# "a token-triggered event starts no workflow"), so no extra secret is needed.
+name: tick
+
+on:
+  workflow_dispatch:
+    inputs:
+      hour:
+        description: "Pretend it is this Bangladesh hour (00-23); empty = now"
+        required: false
+        default: ""
+
+permissions:
+  actions: write
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      HOUR_INPUT: ${{ inputs.hour }}
+    steps:
+      - name: Start the pipeline run for this hour
+        run: |
+          H="${HOUR_INPUT:-$(TZ=Asia/Dhaka date +%H)}"
+          H=$(printf '%02d' "$((10#$H))")
+          echo "Bangladesh hour: $H"
+          ca()  { gh workflow run updates.yml --repo "$REPO" --ref main -f mode="$1" && echo "current-affairs: $1"; }
+          ed()  { gh workflow run main.yml    --repo "$REPO" --ref main -f analysis="$1" && echo "editorial: analysis=$1"; }
+          case "$H" in
+            04)       ed 0 ;;
+            07|19|23) ca collect ;;
+            11)       ca process; ed 1 ;;
+            15)       ca process ;;
+            16)       ed 1 ;;
+            *)        echo "Nothing scheduled at hour $H." ;;
+          esac
