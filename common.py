@@ -231,6 +231,23 @@ class ModelUnavailable(Exception):
     """The model returned 404 — retired/unavailable for this API key."""
 
 
+class ModelBusy(Exception):
+    """The model kept answering 503 UNAVAILABLE ("high demand"). Google-side
+    overload, not our quota: worth trying another model this run, but not a
+    reason to retire the model for good."""
+
+
+def _is_overloaded(msg):
+    low = msg.lower()
+    return ("503" in msg or "UNAVAILABLE" in msg or "overloaded" in low
+            or "high demand" in low)
+
+
+# Waits between 503 retries. 8 s apart (the old generic retry) is far too
+# short for a demand spike: on 2026-12-01 three tries inside 30 s all failed.
+GEMINI_BUSY_WAITS = (20, 45)
+
+
 class DailyQuotaExhausted(Exception):
     """Free-tier requests-per-day quota is gone; it won't reset mid-run."""
 
@@ -421,6 +438,12 @@ def generate_json(client, model, prompt, temperature=0.3, attempts=3, stats=None
                 stats.nap(GEMINI_RATE_LIMIT_SLEEP, "rate-limited")
                 continue
             log.warning("Gemini attempt %d failed: %s", attempt, _short(msg))
+            if _is_overloaded(msg):
+                if attempt >= attempts:
+                    raise ModelBusy(model) from exc
+                stats.nap(GEMINI_BUSY_WAITS[min(attempt, len(GEMINI_BUSY_WAITS)) - 1],
+                          "overloaded (503)")
+                continue
             stats.nap(8, "transient error")
     return None
 
@@ -447,6 +470,7 @@ class GeminiSession:
         self.client = None
         self.model = None
         self.dead_models = set()
+        self.busy_models = set()
         self.stopped = False
         if not self._rotate_key():
             log.error("No usable Gemini model on any of the %d key(s).", len(self.keys))
@@ -486,6 +510,22 @@ class GeminiSession:
                 log.info("Gemini call took %.0fs (prompt %d chars)", time.time() - started, len(prompt))
                 time.sleep(self.cooldown)
                 return data
+            except ModelBusy:
+                # Overload is per model, so another Flash model usually still
+                # serves. Try it for this call; the busy one stays eligible
+                # for later calls once the others are busy too.
+                self.busy_models.add(self.model)
+                alt = pick_model(self.client,
+                                 exclude=self.dead_models | self.busy_models,
+                                 override=self.model_override)
+                if alt:
+                    log.warning("Gemini model %s is overloaded; switching to %s.",
+                                self.model, alt)
+                    self.model = alt
+                    continue
+                log.error("Every Gemini model is overloaded right now; skipping this call.")
+                self.busy_models.clear()
+                return None
             except ModelUnavailable:
                 self.dead_models.add(self.model)
                 self.model = pick_model(self.client, exclude=self.dead_models,
