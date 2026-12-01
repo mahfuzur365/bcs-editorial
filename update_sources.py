@@ -254,6 +254,117 @@ PAPER_SEARCHES = [
 ]
 
 # ---------------------------------------------------------------------------
+# Established outlets — the ONLY publishers a topic search may bring in.
+#
+# EXAM_QUERIES search all of Google News, which also returns district portals
+# and small online "TV" sites; notes cited those as sources (user, 2026-12-01:
+# "main source must always be established newspapers, agencies, TV"). Paper
+# feeds and per-paper searches are established by construction.
+#
+# Matched on the publisher's site (Google News gives it per item) by domain
+# suffix; the value is the name shown in the app. Headlines filed before this
+# list existed carry only Google's publisher label, so ESTABLISHED_NAMES (the
+# display names plus Google's usual spellings) covers those.
+# ---------------------------------------------------------------------------
+ESTABLISHED = {
+    # Bangla dailies
+    "prothomalo.com": "প্রথম আলো", "jugantor.com": "যুগান্তর",
+    "kalerkantho.com": "কালের কণ্ঠ", "samakal.com": "সমকাল",
+    "ittefaq.com.bd": "ইত্তেফাক", "bd-pratidin.com": "বাংলাদেশ প্রতিদিন",
+    "dailynayadiganta.com": "নয়া দিগন্ত", "manabzamin.com": "মানবজমিন",
+    "bonikbarta.com": "বণিক বার্তা", "ajkerpatrika.com": "আজকের পত্রিকা",
+    "jaijaidinbd.com": "যায়যায়দিন", "dailyinqilab.com": "ইনকিলাব",
+    "dailyjanakantha.com": "জনকণ্ঠ", "deshrupantor.com": "দেশ রূপান্তর",
+    "amardesh.com": "আমার দেশ", "dailyamardesh.com": "আমার দেশ",
+    "kalbela.com": "কালবেলা", "sangbad.net.bd": "সংবাদ",
+    "bhorerkagoj.com": "ভোরের কাগজ", "alokitobangladesh.com": "আলোকিত বাংলাদেশ",
+    # English dailies
+    "thedailystar.net": "The Daily Star", "dhakatribune.com": "Dhaka Tribune",
+    "tbsnews.net": "The Business Standard", "thefinancialexpress.com.bd": "The Financial Express",
+    "newagebd.net": "New Age", "observerbd.com": "Daily Observer",
+    "daily-sun.com": "Daily Sun", "newsbangla24.com": "নিউজবাংলা২৪",
+    # National online / agencies
+    "bdnews24.com": "bdnews24.com", "bssnews.net": "বাসস", "unb.com.bd": "UNB",
+    "banglanews24.com": "বাংলানিউজ২৪", "jagonews24.com": "জাগো নিউজ",
+    "risingbd.com": "রাইজিংবিডি", "dhakapost.com": "ঢাকা পোস্ট",
+    "bbc.com": "BBC", "bbc.co.uk": "BBC",
+    # TV
+    "somoynews.tv": "সময় টিভি", "jamuna.tv": "যমুনা টিভি",
+    "channel24bd.tv": "চ্যানেল২৪", "ntvbd.com": "এনটিভি",
+    "channelionline.com": "চ্যানেল আই", "ekattor.tv": "একাত্তর টিভি",
+    "rtvonline.com": "আরটিভি", "independent24.com": "ইনডিপেনডেন্ট টিভি",
+    "ekhon.tv": "এখন টিভি", "dbcnews.tv": "ডিবিসি নিউজ",
+    "atnnewstv.com": "এটিএন নিউজ", "atnbangla.tv": "এটিএন বাংলা",
+    "news24bd.tv": "নিউজ২৪", "btv.gov.bd": "বিটিভি",
+    # International agencies and media
+    "reuters.com": "Reuters", "apnews.com": "AP", "afp.com": "AFP",
+    "aljazeera.com": "Al Jazeera", "france24.com": "France 24", "dw.com": "DW",
+    "theguardian.com": "The Guardian", "nytimes.com": "The New York Times",
+    "washingtonpost.com": "The Washington Post", "cnn.com": "CNN",
+    "bloomberg.com": "Bloomberg", "ft.com": "Financial Times",
+    "economist.com": "The Economist", "wsj.com": "The Wall Street Journal",
+    "nikkei.com": "Nikkei Asia", "scmp.com": "South China Morning Post",
+    "thehindu.com": "The Hindu", "hindustantimes.com": "Hindustan Times",
+    "indianexpress.com": "The Indian Express", "ndtv.com": "NDTV",
+    "timesofindia.indiatimes.com": "The Times of India", "dawn.com": "Dawn",
+    "xinhuanet.com": "Xinhua", "news.cn": "Xinhua", "aa.com.tr": "Anadolu Agency",
+    "voanews.com": "VOA", "npr.org": "NPR", "abc.net.au": "ABC News",
+    # Sport (results and awards are exam material)
+    "espncricinfo.com": "ESPNcricinfo", "espn.com": "ESPN", "skysports.com": "Sky Sports",
+    "fifa.com": "FIFA", "uefa.com": "UEFA", "icc-cricket.com": "ICC",
+    "olympics.com": "Olympics", "atptour.com": "ATP", "wtatennis.com": "WTA",
+    # Official bodies — primary sources
+    "un.org": "UN", "who.int": "WHO", "worldbank.org": "World Bank", "imf.org": "IMF",
+    "adb.org": "ADB", "undp.org": "UNDP", "unicef.org": "UNICEF", "unesco.org": "UNESCO",
+    "nobelprize.org": "Nobel Prize", "gov.bd": "বাংলাদেশ সরকার", "bb.org.bd": "বাংলাদেশ ব্যাংক",
+    "bbs.gov.bd": "বিবিএস",
+}
+
+# Google's usual publisher labels for the outlets above (lower-cased, without
+# a leading "the"/"দৈনিক"), for headlines filed before ESTABLISHED existed.
+_EXTRA_NAMES = [
+    "prothom alo", "jugantor", "kaler kantho", "samakal", "ittefaq", "the daily ittefaq",
+    "bangladesh pratidin", "naya diganta", "manab zamin", "bonik barta", "ajker patrika",
+    "jaijaidin", "inqilab", "janakantha", "desh rupantor", "amar desh", "kalbela",
+    "daily star", "business standard", "tbs news", "financial express", "new age",
+    "daily observer", "daily sun", "bdnews24", "bss", "bangladesh sangbad sangstha",
+    "banglanews24", "jago news", "jagonews24", "risingbd", "dhaka post", "bbc news",
+    "bbc bangla", "বিবিসি বাংলা", "somoy news", "somoy tv", "jamuna television", "jamuna tv",
+    "channel 24", "ntv", "channel i", "ekattor", "ekattor tv", "rtv", "independent television",
+    "ekhon", "dbc news", "atn news", "news24", "associated press", "ap news",
+    "agence france-presse", "deutsche welle", "guardian", "new york times",
+    "washington post", "times of india", "hindu", "south china morning post",
+    "anadolu", "un news", "world health organization", "টিবিএস বাংলা",
+]
+
+
+def _norm_name(name):
+    n = (name or "").strip().lower()
+    for prefix in ("the ", "দৈনিক "):
+        if n.startswith(prefix):
+            n = n[len(prefix):]
+    return " ".join(n.split())
+
+
+ESTABLISHED_NAMES = {_norm_name(v) for v in ESTABLISHED.values()} | {_norm_name(x) for x in _EXTRA_NAMES}
+
+
+def established_site(href):
+    """Display name for a publisher site URL if it is an established outlet, else None."""
+    host = (href or "").split("://", 1)[-1].split("/", 1)[0].lower()
+    host = host[4:] if host.startswith("www.") else host
+    for domain, name in ESTABLISHED.items():
+        if host == domain or host.endswith("." + domain):
+            return name
+    return None
+
+
+def established_name(name):
+    """Is this publisher label one of the established outlets?"""
+    return _norm_name(name) in ESTABLISHED_NAMES
+
+
+# ---------------------------------------------------------------------------
 # Hard exclusions — dropped before Gemini, on title alone. Cheap insurance, not
 # the main filter: a live run over all 18 queries caught only 11 of ~1,170
 # headlines, because question-shaped queries already avoid crime reporting.

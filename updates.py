@@ -92,6 +92,7 @@ from common import (
 from update_sources import (
     EXAM_QUERIES, NEWS_FEEDS, PAPER_FEEDS, PAPER_SEARCHES, PAPER_FACT_TERMS,
     PAPER_SEARCH_WINDOW, BLOCK_PATTERNS, SEARCH_WINDOW,
+    established_site, established_name,
 )
 
 from firebase_admin import firestore
@@ -382,15 +383,16 @@ def _gnews_fetch(url):
 
 
 def _gnews_items(query, lang, window):
-    """(link, title, publisher) for a Google News search."""
+    """(link, title, publisher, publisher_site) for a Google News search."""
     parsed = _gnews_fetch(gnews_search_url(query, lang=lang, window=window))
     out = []
     for e in parsed.entries:
         src = e.get("source") or {}
         publisher = plain_text(src.get("title", "") if hasattr(src, "get") else "")
+        site = (src.get("href", "") if hasattr(src, "get") else "") or ""
         title = strip_publisher(plain_text(e.get("title", "")), publisher)
         if title and e.get("link"):
-            out.append((e.get("link"), title, publisher or "Google News"))
+            out.append((e.get("link"), title, publisher or "Google News", site))
     return out
 
 
@@ -415,6 +417,7 @@ def collect_candidates():
     already exam-shaped), then wire feeds, then whole-paper coverage."""
     cands = {}
     n_blocked = 0
+    n_unestablished = 0
 
     def add(url, title, paper, lang, hint, priority, intl=False):
         nonlocal n_blocked
@@ -433,10 +436,18 @@ def collect_candidates():
         except Exception as exc:
             log.warning("Query failed [%s]: %s", q["name"], exc)
             continue
-        for link, title, publisher in items:
-            add(link, title, publisher, q["lang"], q["category"], 0,
+        kept = 0
+        for link, title, publisher, site in items:
+            # Topic searches reach all of Google News; only established
+            # outlets may become sources (update_sources.ESTABLISHED).
+            name = established_site(site) or (publisher if established_name(publisher) else None)
+            if not name:
+                n_unestablished += 1
+                continue
+            add(link, title, name, q["lang"], q["category"], 0,
                 intl=q["category"] == "international")
-        log.info("Query [%s]: %d", q["name"], len(items))
+            kept += 1
+        log.info("Query [%s]: %d (%d from established outlets)", q["name"], len(items), kept)
 
     for f in NEWS_FEEDS:
         try:
@@ -458,7 +469,7 @@ def collect_candidates():
             continue
         # The paper is known from the query; Google's publisher label varies
         # ("SAMAKAL", "সমকাল"), and one spelling keeps the sources list clean.
-        for link, title, _publisher in items:
+        for link, title, _publisher, _site in items:
             add(link, title, p["paper"], p["lang"], "", 2, intl=p.get("intl"))
         log.info("Paper search [%s]: %d", p["paper"], len(items))
 
@@ -472,7 +483,8 @@ def collect_candidates():
             add(link, title, f["paper"], f["lang"], "", 2, intl=f.get("intl"))
         log.info("Paper feed [%s]: %d", f["url"], len(items))
 
-    log.info("Candidates: %d unique, %d blocked by title", len(cands), n_blocked)
+    log.info("Candidates: %d unique, %d blocked by title, %d from non-established outlets dropped",
+             len(cands), n_blocked, n_unestablished)
     return list(cands.values())
 
 
@@ -966,6 +978,13 @@ def run_process(db, gem):
 
     pool_rows, done = load_pool(db, now_ts() - LOOKBACK_HOURS * 3600)
     rows = [r for r in pool_rows if r.get("id") not in done]
+    # Topic-search rows filed before the established-outlet filter existed
+    # (priority 0) are checked by publisher label; feeds and per-paper
+    # searches (priority 1-2) are established by construction.
+    before = len(rows)
+    rows = [r for r in rows if r.get("priority") != 0 or established_name(r.get("paper"))]
+    if before != len(rows):
+        log.info("Process: dropped %d headline(s) from non-established outlets", before - len(rows))
     log.info("Process: %d unprocessed headline(s)", len(rows))
     if not rows:
         return 0, 0
