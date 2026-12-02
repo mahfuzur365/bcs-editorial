@@ -55,7 +55,7 @@ from urllib.parse import quote, urlparse
 
 import requests
 
-from firebase_admin import firestore
+from firebase_admin import firestore, messaging
 
 from sources import FEEDS, TOPIC_KEYWORDS, GNEWS_OPINION_TERMS
 
@@ -722,6 +722,50 @@ def digest_needed(db, items):
 
 
 # ----------------------------------------------------------------------------
+# Phone notifications (Android app, FCM topics; see the app's lib/push.js)
+# ----------------------------------------------------------------------------
+def send_push(db, topic, title, body, link):
+    """One request to an FCM topic (free), logged in pushLog like the admin
+    panel's sends. A failure is logged and never fails the run."""
+    try:
+        msg_id = messaging.send(messaging.Message(
+            topic=topic,
+            notification=messaging.Notification(title=title, body=body),
+            data={"link": link},
+            android=messaging.AndroidConfig(
+                priority="high",
+                ttl=12 * 3600,
+                notification=messaging.AndroidNotification(
+                    channel_id="updates", icon="ic_stat_notify", color="#1B5E20"),
+            ),
+        ))
+        db.collection("pushLog").add({
+            "audience": topic, "title": title, "body": body, "link": link,
+            "source": "editorial", "messageId": msg_id,
+            "at": firestore.SERVER_TIMESTAMP,
+        })
+        log.info("Push sent to %s: %s", topic, title)
+    except Exception as exc:
+        log.warning("Push to %s failed (continuing): %s", topic, exc)
+
+
+def announce_digest(db, article_count):
+    """Once a day, when the day's analysis first exists: premium/trial hear
+    the analysis is ready, free accounts that the editorials are in.
+    EDITORIAL_PUSH=0 turns it off."""
+    if os.environ.get("EDITORIAL_PUSH", "1") == "0":
+        return
+    n = str(article_count).translate(str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯"))
+    for topic in ("premium", "trial"):
+        send_push(db, topic, "📰 আজকের সম্পাদকীয় বিশ্লেষণ প্রস্তুত",
+                  f"{n}টি সম্পাদকীয়ের মূল বিষয়, পত্রিকাগুলোর অবস্থান আর লিখিত প্রশ্নের নমুনা উত্তর।",
+                  "/app/editorial/analysis")
+    send_push(db, "free", "📰 আজকের সম্পাদকীয়",
+              "জাতীয় ও আন্তর্জাতিক পত্রিকার আজকের সম্পাদকীয় এসেছে — পড়ে নিন।",
+              "/app/editorial")
+
+
+# ----------------------------------------------------------------------------
 # Main
 # ----------------------------------------------------------------------------
 def main():
@@ -807,7 +851,11 @@ def main():
         sys.exit(1)
     gem = GeminiSession(keys, MAX_GEMINI_CALLS, GEMINI_MODEL,
                         cooldown=GEMINI_COOLDOWN_SECONDS, label="EDITORIAL")
+    # First analysis of the day (not an evening rebuild) → one notification.
+    first_today = not db.collection("editorial_digests").document(TODAY).get().exists
     ok = not gem.stopped and build_digest(db, gem, items)
+    if ok and first_today:
+        announce_digest(db, len(items))
     log.info("Done. articles saved=%d, analysis=%s, gemini_requests=%d key=%s",
              saved, "saved" if ok else "FAILED", gem.stats.requests, gem.key_name)
     if not ok:
