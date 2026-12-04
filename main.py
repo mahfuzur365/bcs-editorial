@@ -475,6 +475,15 @@ ANALYSIS_PROMPT = (
     "English.\n\n"
     "Rules: issues and perspectives come ONLY from what the pieces say. Cite only "
     "piece numbers that exist. No hard news recap — this is about the arguments.\n\n"
+    "RELEVANCE: give NO place — not in overview, notable, issues, perspectives, "
+    "concepts or vocabulary — to pieces a BCS written candidate gains nothing "
+    "from: memoirs, tributes and obituaries; personal or nostalgic essays; "
+    "demands of one interest group (e.g. that a batch of registered candidates "
+    "be appointed teachers, one cadre's pay or posting); local civic complaints "
+    "about one town, office or service; religion, lifestyle, sport and "
+    "entertainment. Use only pieces on national policy, the economy, governance, "
+    "law and institutions, society at large, the environment and climate, "
+    "science and technology policy, and international affairs.\n\n"
     "BALANCE: BCS written papers give international affairs as much weight as "
     "Bangladesh affairs. Pieces tagged [WORLD] are on geopolitics, international "
     "relations, the world order, wars and diplomacy. Whenever any piece covers "
@@ -869,6 +878,15 @@ def main():
     candidates = collect_candidates()
     log.info("Collected %d candidate article(s) in %.0fs", len(candidates), time.time() - started)
 
+    # Pieces an admin removed in the panel (/admin/editorial): their docs are
+    # deleted, so dedupe alone would let the next run save them again from the
+    # same section page. The panel adds each removed id here.
+    try:
+        removed = set((db.collection("editorial_meta").document("removed").get().to_dict() or {}).get("ids") or [])
+    except Exception as exc:
+        log.warning("Could not read the removed-articles list (continuing): %s", exc)
+        removed = set()
+
     saved = skipped = 0
     per_source = {}
     indexed = False
@@ -879,7 +897,7 @@ def main():
         if per_source.get(item["source"], 0) >= MAX_PER_SOURCE:
             continue
         doc_id = hashlib.sha1(item["url"].encode("utf-8")).hexdigest()[:20]
-        if col.document(doc_id).get().exists:
+        if doc_id in removed or col.document(doc_id).get().exists:
             skipped += 1
             continue
 
