@@ -126,16 +126,9 @@ FEEDS = [
      "page": "https://www.jagonews24.com/opinion",
      "link_pattern": r"/opinion/article/\d{5,}",
      "default_category": "Public Policy", "kind": "column"},
-    # Jugantor: the paper the reader's PDFs drew on most (11 of 40 pieces), but
-    # its firewall answers 403 to every automated request for an article page
-    # (robots.txt allows all; the news sitemap opens but lists only online news,
-    # not the print opinion pages). Google News does index the print opinion
-    # paths, so the pieces come in as TITLE + LINK only (link_only): the app sends
-    # the student to jugantor.com, and the analysis leaves them out.
-    {"name": "Jugantor", "type": "gnews", "lang": "bn", "origin": "national",
-     "query": "site:jugantor.com/tp-ub-editorial OR site:jugantor.com/tp-editorial",
-     "link_only": True,
-     "default_category": "Public Policy", "kind": "op-ed"},
+    # Jugantor: left out (user, 2026-12-05). Its firewall answers 403 to every
+    # automated article request, so it could only come in as title + link
+    # (feed flag "link_only", still supported by main.py) — not worth it.
     # New Age: no RSS anywhere and Google News does not index newagebd.net →
     # scrape article links straight off the section pages.
     {"name": "New Age (Editorial)", "type": "html", "lang": "en", "origin": "national",
