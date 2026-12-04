@@ -9,6 +9,8 @@ Three feed types:
               0.4.x — see requirements.txt). If decoding fails for an item,
               that item is skipped, never the whole run.
   - "html"  : section pages scraped for article links (New Age).
+  - "quintype": the paper's own search API by section id (Prothom Alo);
+              see main.fetch_quintype.
 
 `origin` ("national" | "international") drives the app's paper toggle.
 
@@ -36,11 +38,26 @@ FEEDS = [
     # `kind` is the article type shown in the app when the URL does not say.
 
     # ---------------- Bangladeshi sources ----------------
-    {"name": "The Daily Star", "type": "rss", "lang": "en", "origin": "national",
-     "url": "https://www.thedailystar.net/opinion/rss.xml",
+    # Daily Star, Dhaka Tribune and FE from their own opinion pages (2026-12-05).
+    # Same day, same check: the Daily Star RSS listed 7 pieces, its page 38
+    # (editorials, views, The Third View, interviews); Dhaka Tribune's Google
+    # News query found 1, its page 19; FE's query found 0, its editorial page 4.
+    # Section pages also list older pieces — main.too_old drops those by the
+    # page's own date.
+    {"name": "The Daily Star", "type": "html", "lang": "en", "origin": "national",
+     "page": "https://www.thedailystar.net/opinion",
+     "link_pattern": r"/opinion/(?:views|editorial|interviews|op-ed|columns|analysis)[^\"'\s<>]*/news/[^\"'\s<>]+",
      "default_category": "Public Policy", "kind": "op-ed"},
-    {"name": "Prothom Alo", "type": "gnews", "lang": "bn", "origin": "national",
-     "domain": "prothomalo.com/opinion", "terms": "",
+    # Prothom Alo: straight from the site's own (Quintype) search API, not Google
+    # News. Checked 2026-12-05 against a reader's PDF of that day's print pages:
+    # Google News carried ~9 of Prothom Alo's opinion pieces a day and missed print
+    # columns; the API returned all 18 of 3-4 December, each with its section
+    # (editorial/column/...) and edition (print/online). Letters and memoirs left out.
+    {"name": "Prothom Alo", "type": "quintype", "lang": "bn", "origin": "national",
+     "base": "https://www.prothomalo.com",
+     # 17690 মতামত, 17691 সম্পাদকীয়, 22329 কলাম, 17693 সাক্ষাৎকার, 22330 প্রতিক্রিয়া
+     "section_ids": [17690, 17691, 22329, 17693, 22330],
+     "max_items": 15,
      "default_category": "Public Policy", "kind": "column"},
     {"name": "Samakal", "type": "gnews", "lang": "bn", "origin": "national",
      "domain": "samakal.com/opinion", "terms": "",
@@ -64,12 +81,18 @@ FEEDS = [
     {"name": "Bangla Tribune", "type": "gnews", "lang": "bn", "origin": "national",
      "domain": "banglatribune.com/columns", "terms": "",
      "default_category": "Public Policy", "kind": "column"},
-    {"name": "Dhaka Tribune", "type": "gnews", "lang": "en", "origin": "national",
-     "domain": "dhakatribune.com/opinion", "terms": "",
+    {"name": "Dhaka Tribune", "type": "html", "lang": "en", "origin": "national",
+     "page": "https://www.dhakatribune.com/opinion",
+     "link_pattern": r"/opinion/(?:op-ed|editorial|longform|special)/\d+/[^\"'\s<>]+",
      "default_category": "Public Policy", "kind": "op-ed"},
-    {"name": "The Financial Express", "type": "gnews", "lang": "en", "origin": "national",
-     "domain": "today.thefinancialexpress.com.bd/editorial", "terms": "",
+    {"name": "The Financial Express", "type": "html", "lang": "en", "origin": "national",
+     "page": "https://today.thefinancialexpress.com.bd/editorial",
+     "link_pattern": r"https://today\.thefinancialexpress\.com\.bd/(?:editorial|views-opinion|views-reviews)/[^\"'\s<>]+",
      "default_category": "Economy", "kind": "editorial"},
+    {"name": "Bangladesh Post", "type": "html", "lang": "en", "origin": "national",
+     "page": "https://bangladeshpost.net/categories/opinion",
+     "link_pattern": r"/posts/[a-z0-9-]*\d{4,}",
+     "default_category": "Public Policy", "kind": "op-ed"},
     {"name": "The Business Standard (Analysis)", "type": "rss", "lang": "en",
      "origin": "national", "url": "https://www.tbsnews.net/analysis/rss.xml",
      "default_category": "Economy", "kind": "analysis"},
@@ -84,6 +107,35 @@ FEEDS = [
      "query": "site:bonikbarta.com/editorial OR site:bonikbarta.com/categories/opinion "
               "OR site:bonikbarta.com/categories/article",
      "default_category": "Economy", "kind": "column"},
+    # Added 2026-12-05 from a reader's PDFs of the pieces that matter (4 days,
+    # ~100 pages). Each opinion page is readable and lists only opinion; article
+    # pages extracted to full text in a test run.
+    {"name": "Ittefaq", "type": "html", "lang": "bn", "origin": "national",
+     "page": "https://www.ittefaq.com.bd/opinion",
+     "link_pattern": r"//www\.ittefaq\.com\.bd/\d{5,}/[^\"'\s<>]+",
+     "default_category": "Public Policy", "kind": "column"},
+    {"name": "Desh Rupantor", "type": "html", "lang": "bn", "origin": "national",
+     "page": "https://www.deshrupantor.com/opinion",
+     "link_pattern": r"//www\.deshrupantor\.com/\d{5,}/[^\"'\s<>]+",
+     "default_category": "Public Policy", "kind": "column"},
+    {"name": "Bangladesh Pratidin", "type": "html", "lang": "bn", "origin": "national",
+     "page": "https://www.bd-pratidin.com/editorial",
+     "link_pattern": r"https://www\.bd-pratidin\.com/(?:editorial|sub-editorial)/\d{4}/\d{2}/\d{2}/\d+",
+     "default_category": "Public Policy", "kind": "column"},
+    {"name": "Jagonews24", "type": "html", "lang": "bn", "origin": "national",
+     "page": "https://www.jagonews24.com/opinion",
+     "link_pattern": r"/opinion/article/\d{5,}",
+     "default_category": "Public Policy", "kind": "column"},
+    # Jugantor: the paper the reader's PDFs drew on most (11 of 40 pieces), but
+    # its firewall answers 403 to every automated request for an article page
+    # (robots.txt allows all; the news sitemap opens but lists only online news,
+    # not the print opinion pages). Google News does index the print opinion
+    # paths, so the pieces come in as TITLE + LINK only (link_only): the app sends
+    # the student to jugantor.com, and the analysis leaves them out.
+    {"name": "Jugantor", "type": "gnews", "lang": "bn", "origin": "national",
+     "query": "site:jugantor.com/tp-ub-editorial OR site:jugantor.com/tp-editorial",
+     "link_only": True,
+     "default_category": "Public Policy", "kind": "op-ed"},
     # New Age: no RSS anywhere and Google News does not index newagebd.net →
     # scrape article links straight off the section pages.
     {"name": "New Age (Editorial)", "type": "html", "lang": "en", "origin": "national",
@@ -121,7 +173,10 @@ TOPIC_KEYWORDS = {
         "import", "trade", "tariff", "budget", "tax", "banking", "imf",
         "world bank", "investment", "stock market", "reserve", "currency",
         "অর্থনীতি", "মূল্যস্ফীতি", "রেমিট্যান্স", "রপ্তানি", "আমদানি",
-        "বাজেট", "ব্যাংক", "বিনিয়োগ", "রিজার্ভ", "শেয়ারবাজার", "কর",
+        "বাজেট", "ব্যাংক", "বিনিয়োগ", "রিজার্ভ", "শেয়ারবাজার",
+        # not bare "কর": as a prefix it matched করা/করে/করতে, so nearly every
+        # Bengali text scored Economy (found 2026-12-05).
+        "করদাতা", "কর আদায়", "করহার", "করনীতি", "রাজস্ব",
     ],
     "World Politics": [
         "election", "diplomacy", "diplomatic", "united nations",
@@ -155,8 +210,9 @@ TOPIC_KEYWORDS = {
         "agriculture", "farmer", "crop", "harvest", "food security",
         "fertilizer", "irrigation", "paddy", "rice production", "wheat",
         "livestock", "fisheries", "seed", "agri",
-        "কৃষি", "কৃষক", "ফসল", "ধান", "খাদ্য নিরাপত্তা", "সার",
-        "সেচ", "গম", "মৎস্য", "বীজ",
+        "কৃষি", "কৃষক", "ফসল", "ধানের", "আমন", "বোরো", "খাদ্য নিরাপত্তা",
+        # "সার" and "গম" open everyday words (সারা দেশে, গমন); their forms instead.
+        "সারের", "ইউরিয়া", "সেচ", "গমের", "মৎস্য", "বীজ",
     ],
     "Public Policy": [
         "policy", "reform", "education", "health care", "healthcare",
@@ -175,3 +231,19 @@ TOPIC_KEYWORDS = {
         "নাটক", "প্রত্নতত্ত্ব",
     ],
 }
+
+# Religion and lifestyle: the app does not carry these (user, 2026-12-05 — only
+# BCS-relevant analysis). main.off_topic weighs hits in the title and opening
+# against the topic keywords above. Bengali keywords match as word prefixes, so
+# words that open other words are avoided: ধর্ম (ধর্মঘট), নবী (নবীন), শিব (শিবির),
+# ইসলাম (জামায়াতে ইসলামী — political).
+OFF_TOPIC_KEYWORDS = [
+    "কোরআন", "কুরআন", "হাদিস", "নামাজ", "রমজান", "রোজা", "তারাবি", "হজের", "হজ্জ",
+    "ওমরাহ", "জাকাত", "ফজিলত", "সুন্নত", "মসজিদ", "আল্লাহ", "মহানবী", "নবীজি", "রাসুল",
+    "জান্নাত", "ইসলামের", "শবে", "কোরবানি", "পূজা", "জন্মাষ্টমী", "শ্রীকৃষ্ণ", "দেবী",
+    "দেবতা", "প্রার্থনা", "রেসিপি", "রান্না", "রূপচর্চা", "ফ্যাশন", "ত্বকের", "রাশিফল",
+    "quran", "hadith", "ramadan", "hajj", "umrah", "zakat", "mosque", "puja",
+    "recipe", "fashion", "skincare", "horoscope",
+]
+# Bylines that mark a religious column.
+OFF_TOPIC_AUTHORS = ["মুফতি", "মুফতী", "মাওলানা", "হাফেজ"]

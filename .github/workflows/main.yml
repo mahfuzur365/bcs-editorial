@@ -92,7 +92,7 @@ jobs:
           # Since 2026-11-30 articles are saved with NO model call; Gemini only
           # writes the day's analysis — 3 requests. MAX_GEMINI_CALLS leaves room
           # for in-call retries (a 503 costs up to three attempts).
-          MAX_TOTAL: "40"
+          MAX_TOTAL: "90"
           MAX_GEMINI_CALLS: "8"
         run: python main.py
 

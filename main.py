@@ -51,13 +51,14 @@ import os
 import re
 import sys
 import time
-from urllib.parse import quote, urlparse
+from datetime import date as _date
+from urllib.parse import quote, urljoin, urlparse
 
 import requests
 
 from firebase_admin import firestore, messaging
 
-from sources import FEEDS, TOPIC_KEYWORDS, GNEWS_OPINION_TERMS
+from sources import FEEDS, TOPIC_KEYWORDS, GNEWS_OPINION_TERMS, OFF_TOPIC_KEYWORDS, OFF_TOPIC_AUTHORS
 
 # Fetching, extraction, encoding hygiene and Gemini plumbing are shared with
 # the current-affairs pipeline (updates.py) — see common.py.
@@ -71,8 +72,15 @@ from common import (
 # Config
 # ----------------------------------------------------------------------------
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "")
-MAX_PER_SOURCE = int(os.environ.get("MAX_PER_SOURCE", "3"))
-MAX_TOTAL = int(os.environ.get("MAX_TOTAL", "40"))
+# Per source and run: MAX_PER_SOURCE pieces SAVED, out of up to MAX_CANDIDATES
+# links looked at. Until 2026-12-05 the cap was 3 and applied to the first links
+# a feed listed, before dedupe — so a later run took the same 3 again, found them
+# saved, and never reached the paper's other pieces (Prothom Alo prints ~9 a
+# day, Daily Star and Dhaka Tribune 10-15).
+MAX_PER_SOURCE = int(os.environ.get("MAX_PER_SOURCE", "12"))
+MAX_CANDIDATES = int(os.environ.get("MAX_CANDIDATES", "25"))
+MAX_TOTAL = int(os.environ.get("MAX_TOTAL", "90"))
+OLDEST_DAYS = 2                 # a section page's piece older than this is not "today's"
 MAX_GEMINI_CALLS = int(os.environ.get("MAX_GEMINI_CALLS", "8"))
 DIGEST_MIN_ARTICLES = int(os.environ.get("DIGEST_MIN_ARTICLES", "4"))
 RECENCY_HOURS = 36
@@ -119,10 +127,39 @@ def fetch_html_links(feed):
     resp.raise_for_status()
     seen, links = set(), []
     for link in re.findall(feed["link_pattern"], resp.text):
+        link = urljoin(resp.url, link)  # patterns may match relative or //host links
         if link not in seen:
             seen.add(link)
             links.append(link)
     return links
+
+
+def fetch_quintype(feed):
+    """[(url, title)] from a Quintype site's search API (Prothom Alo) — the
+    sections' stories of the last RECENCY_HOURS, newest first. The API ignores
+    its `sort` parameter, so the order is ours."""
+    since = int((time.time() - RECENCY_HOURS * 3600) * 1000)
+    resp = requests.get(
+        f'{feed["base"]}/api/v1/advanced-search',
+        params={"section-id": ",".join(map(str, feed["section_ids"])),
+                "published-after": since, "limit": 100,
+                "fields": "headline,url,published-at,author-name,metadata"},
+        headers=UA_HEADERS, timeout=25)
+    resp.raise_for_status()
+    stories = sorted(resp.json().get("items") or [],
+                     key=lambda s: s.get("published-at") or 0, reverse=True)
+    return [(s["url"], plain_text(s.get("headline") or ""), _quintype_author(s))
+            for s in stories if s.get("url")]
+
+
+def _quintype_author(story):
+    """Prothom Alo files many columns under a generic author named "লেখা:"
+    (trafilatura reads that label as the byline too) and puts the writer's
+    name in metadata.author-location."""
+    name = (story.get("author-name") or "").strip()
+    if not name or name.rstrip(":").strip() == "লেখা":
+        name = ((story.get("metadata") or {}).get("author-location") or "").strip()
+    return name
 
 
 def is_recent(entry):
@@ -153,9 +190,10 @@ def article_type(url, kind):
     """editorial | op-ed | column | analysis — from the URL when it says, else
     the feed's own kind."""
     path = urlparse(url).path.lower()
-    if "sub-editorial" in path or "/op-ed" in path:
+    # Jugantor: /tp-ub-editorial/ (উপ-সম্পাদকীয়) and /tp-editorial/
+    if "sub-editorial" in path or "/op-ed" in path or "/tp-ub-editorial" in path:
         return "op-ed"
-    if "/editorial" in path:
+    if "/editorial" in path or "/tp-editorial" in path:
         return "editorial"
     if "/column" in path:
         return "column"
@@ -173,7 +211,10 @@ def _keyword_pattern(kw):
     esc = re.escape(kw.lower())
     if kw.isascii():
         return re.compile(r"\b" + esc + r"(?:e?s)?\b")
-    return re.compile(r"\b" + esc)
+    # Not \b: Python counts Bengali vowel signs (া ি …) as non-word characters,
+    # so \bধান matched inside সমাধান and every solution read as Agriculture
+    # (found 2026-12-05). A keyword starts where no Bengali letter precedes it.
+    return re.compile(r"(?<![ঀ-৿\w])" + esc)
 
 
 _CATEGORY_PATTERNS = {
@@ -193,22 +234,65 @@ def match_category(text):
     return best, best_score
 
 
+_OFF_TOPIC_PATTERNS = [_keyword_pattern(kw) for kw in OFF_TOPIC_KEYWORDS]
+
+
+def off_topic(title, author, text):
+    """Religion and lifestyle pieces — the app does not carry them (user's
+    rule, 2026-12-05: BCS-relevant analysis only). By author for the religious
+    columnists, else by how strongly the title and opening are about faith or
+    lifestyle against how much they are about the exam's topics."""
+    if author and any(a in author for a in OFF_TOPIC_AUTHORS):
+        return True
+    t = title.lower()
+    head = f"{t}\n{text[:1500].lower()}"
+    hits = sum(1 for p in _OFF_TOPIC_PATTERNS if p.search(head)) \
+        + 2 * sum(1 for p in _OFF_TOPIC_PATTERNS if p.search(t))
+    _cat, topic = match_category(head)
+    return hits >= 3 and topic < 3
+
+
+def too_old(page_date):
+    """True when a page's own publication date (YYYY-MM-DD) is older than
+    OLDEST_DAYS — section pages keep last week's pieces next to today's."""
+    try:
+        return (_date.fromisoformat(TODAY) - _date.fromisoformat(page_date[:10])).days > OLDEST_DAYS
+    except (TypeError, ValueError):
+        return False
+
+
 def collect_candidates():
     """[{url, title, source, lang, origin, category, kind}] across all feeds."""
     candidates = []
     for feed in FEEDS:
         base = {"source": feed["name"], "lang": feed["lang"], "origin": feed["origin"],
-                "kind": feed.get("kind", "op-ed")}
+                "kind": feed.get("kind", "op-ed"), "link_only": bool(feed.get("link_only"))}
+        limit = feed.get("max_items", MAX_CANDIDATES)
         if feed["type"] == "html":
             try:
                 links = fetch_html_links(feed)
             except Exception as exc:
                 log.warning("Feed failed [%s]: %s", feed["name"], exc)
                 continue
-            for link in links[:MAX_PER_SOURCE]:
+            for link in links[:limit]:
                 candidates.append({**base, "url": link, "title": "",
                                    "category": feed["default_category"]})
-            log.info("Feed [%s]: kept %d item(s)", feed["name"], min(len(links), MAX_PER_SOURCE))
+            log.info("Feed [%s]: kept %d item(s)", feed["name"], min(len(links), limit))
+            continue
+        if feed["type"] == "quintype":
+            try:
+                stories = fetch_quintype(feed)
+            except Exception as exc:
+                log.warning("Feed failed [%s]: %s", feed["name"], exc)
+                continue
+            # Its own cap: the API lists only this paper's opinion sections, and
+            # already-saved stories are skipped later by dedupe.
+            stories = stories[:limit]
+            for link, title, author in stories:
+                category, _score = match_category(title)
+                candidates.append({**base, "url": link, "title": title, "author": author,
+                                   "category": category or feed["default_category"]})
+            log.info("Feed [%s]: kept %d item(s)", feed["name"], len(stories))
             continue
 
         url = feed["url"] if feed["type"] == "rss" else gnews_url(feed)
@@ -219,7 +303,7 @@ def collect_candidates():
             continue
         taken = 0
         for entry in parsed.entries:
-            if taken >= MAX_PER_SOURCE:
+            if taken >= limit:
                 break
             if not is_recent(entry):
                 continue
@@ -579,10 +663,14 @@ def clean_qa(data, n):
 
 
 def todays_articles(col):
-    """Every article dated today — this run's and any earlier run's."""
+    """Every article dated today — this run's and any earlier run's. Link-only
+    pieces (no text) are left out: nothing to analyse or to show on the
+    showcase, and they must not trigger an analysis rebuild."""
     items = []
     for snap in _where(col, "date", "==", TODAY).stream():
         d = snap.to_dict() or {}
+        if d.get("linkOnly"):
+            continue
         items.append({"id": snap.id, "title": d.get("title", ""), "source": d.get("source", ""),
                       "origin": d.get("origin", ""), "author": d.get("author"),
                       "language": d.get("language", ""), "category": d.get("category", ""),
@@ -782,21 +870,53 @@ def main():
     log.info("Collected %d candidate article(s) in %.0fs", len(candidates), time.time() - started)
 
     saved = skipped = 0
+    per_source = {}
     indexed = False
     for item in candidates:
         if saved >= MAX_TOTAL:
             log.info("Reached MAX_TOTAL=%d; stopping.", MAX_TOTAL)
             break
+        if per_source.get(item["source"], 0) >= MAX_PER_SOURCE:
+            continue
         doc_id = hashlib.sha1(item["url"].encode("utf-8")).hexdigest()[:20]
         if col.document(doc_id).get().exists:
             skipped += 1
             continue
 
-        text, author, meta_title = extract_article(item["url"])
+        if item["link_only"]:
+            # The paper blocks automated readers (Jugantor: 403 on every article
+            # page, while its robots.txt allows all). Title and link only: the
+            # student reads it on the paper's site; the analysis, which needs
+            # the text, leaves it out (todays_articles skips linkOnly).
+            if off_topic(item["title"], "", ""):
+                log.info("Off topic, skipping: [%s] %s", item["source"], item["title"][:60])
+                skipped += 1
+                continue
+            col.document(doc_id).set({
+                "title": item["title"], "articleUrl": item["url"], "source": item["source"],
+                "origin": item["origin"], "author": None,
+                "articleType": article_type(item["url"], item["kind"]),
+                "category": item["category"], "language": item["lang"],
+                "excerpt": "", "fullText": "", "linkOnly": True,
+                "date": TODAY, "createdAt": firestore.SERVER_TIMESTAMP,
+            })
+            saved += 1
+            per_source[item["source"]] = per_source.get(item["source"], 0) + 1
+            log.info("Saved (link only) [%s] %s", item["source"], item["title"][:70])
+            continue
+
+        meta = {}
+        text, author, meta_title = extract_article(item["url"], meta)
+        author = item.get("author") or author
+        if too_old(meta.get("date")):
+            log.info("Older than %d days (%s), skipping: %s", OLDEST_DAYS, meta.get("date"), item["url"][:80])
+            skipped += 1
+            continue
         # html-scraped feeds start title-less; a feed title that was nothing but
         # markup also cleans down to "" and falls back to the page's own title.
         if not item["title"]:
-            item["title"] = meta_title
+            # page titles carry the paper's name: "… | | বাংলাদেশ প্রতিদিন"
+            item["title"] = re.split(r"\s+\|", meta_title)[0].strip()
         if len(text) < MIN_ARTICLE_CHARS or not item["title"]:
             log.info("Too short / paywalled, skipping: %s", (item["title"] or item["url"])[:60])
             skipped += 1
@@ -807,6 +927,14 @@ def main():
             log.warning("Garbled text (encoding), skipping: [%s] %s", item["source"], item["url"][:80])
             skipped += 1
             continue
+        if off_topic(item["title"], author, text):
+            log.info("Off topic, skipping: [%s] %s", item["source"], item["title"][:60])
+            skipped += 1
+            continue
+        # html-sourced items arrive uncategorised; the page title + opening say more.
+        if not item["category"] or item["category"] == "Public Policy":
+            category, _score = match_category(f"{item['title']} {text[:1500]}")
+            item["category"] = category or item["category"]
 
         col.document(doc_id).set({
             "title": item["title"],
@@ -823,6 +951,7 @@ def main():
             "createdAt": firestore.SERVER_TIMESTAMP,
         })
         saved += 1
+        per_source[item["source"]] = per_source.get(item["source"], 0) + 1
         # The archive index (one small doc listing the days that have articles)
         # is updated with the FIRST save, not at the end: a run cut short used
         # to leave its day's articles saved but missing from the archive.

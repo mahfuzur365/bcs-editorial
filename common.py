@@ -196,8 +196,10 @@ def entry_age_hours(entry):
 # ----------------------------------------------------------------------------
 # Article extraction
 # ----------------------------------------------------------------------------
-def extract_article(url):
-    """Return (text, author, meta_title) for an article URL.
+def extract_article(url, meta_out=None):
+    """Return (text, author, meta_title) for an article URL. Pass a dict as
+    `meta_out` to also get the page's publication date ("date", YYYY-MM-DD or
+    None) — section-page sources list old pieces next to today's.
 
     Content is handed to trafilatura as RAW BYTES, never `resp.text`. When a
     server sends `Content-Type: text/html` with no charset parameter, requests
@@ -216,6 +218,8 @@ def extract_article(url):
             meta = trafilatura.extract_metadata(raw)
             author = (getattr(meta, "author", None) or "").strip()
             meta_title = (getattr(meta, "title", None) or "").strip()
+            if meta_out is not None:
+                meta_out["date"] = getattr(meta, "date", None)
         except Exception:
             pass
         return (text or "").strip(), author, plain_text(meta_title)
