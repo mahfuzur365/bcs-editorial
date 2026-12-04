@@ -180,6 +180,9 @@ _SECTION_WORDS = {"opinion", "opinions", "editorial", "editorials", "op-ed", "op
 
 def looks_like_article(url):
     parts = [p for p in urlparse(url).path.split("/") if p]
+    # The Conversation keeps articles at the root: /<slug>-297473.
+    if len(parts) == 1 and re.search(r"-\d{5,}$", parts[0]):
+        return True
     if len(parts) < 2:
         return False
     last = parts[-1].lower()
@@ -266,7 +269,8 @@ def collect_candidates():
     candidates = []
     for feed in FEEDS:
         base = {"source": feed["name"], "lang": feed["lang"], "origin": feed["origin"],
-                "kind": feed.get("kind", "op-ed"), "link_only": bool(feed.get("link_only"))}
+                "kind": feed.get("kind", "op-ed"), "link_only": bool(feed.get("link_only")),
+                "no_date_check": bool(feed.get("no_date_check"))}
         limit = feed.get("max_items", MAX_CANDIDATES)
         if feed["type"] == "html":
             try:
@@ -926,7 +930,7 @@ def main():
         meta = {}
         text, author, meta_title = extract_article(item["url"], meta)
         author = item.get("author") or author
-        if too_old(meta.get("date")):
+        if not item.get("no_date_check") and too_old(meta.get("date")):
             log.info("Older than %d days (%s), skipping: %s", OLDEST_DAYS, meta.get("date"), item["url"][:80])
             skipped += 1
             continue

@@ -88,10 +88,17 @@ FEEDS = [
     {"name": "The Financial Express", "type": "html", "lang": "en", "origin": "national",
      "page": "https://today.thefinancialexpress.com.bd/editorial",
      "link_pattern": r"https://today\.thefinancialexpress\.com\.bd/(?:editorial|views-opinion|views-reviews)/[^\"'\s<>]+",
-     "default_category": "Economy", "kind": "editorial"},
+     "default_category": "Economy", "kind": "editorial",
+     # Its pages carry no publication date (trafilatura guessed 2026-01-01 on
+     # GitHub and dropped every piece as old); the "today" site is the current
+     # print edition anyway, and dedupe keeps yesterday's pieces from repeating.
+     "no_date_check": True},
     {"name": "Bangladesh Post", "type": "html", "lang": "en", "origin": "national",
      "page": "https://bangladeshpost.net/categories/opinion",
      "link_pattern": r"/posts/[a-z0-9-]*\d{4,}",
+     # Newest first; the page lists weeks of pieces (all dropped as old) — the
+     # top few are enough to catch a new one.
+     "max_items": 6,
      "default_category": "Public Policy", "kind": "op-ed"},
     {"name": "The Business Standard (Analysis)", "type": "rss", "lang": "en",
      "origin": "national", "url": "https://www.tbsnews.net/analysis/rss.xml",
@@ -101,6 +108,9 @@ FEEDS = [
      "default_category": "Public Policy", "kind": "op-ed"},
     {"name": "TBS Bangla (মতামত)", "type": "rss", "lang": "bn", "origin": "national",
      "url": "https://www.tbsnews.net/bangla/opinion/rss.xml",
+     # Its pubDate ("Sat, 11/28/2026 - 19:05") does not parse, so is_recent lets
+     # every entry through; newest come first, so the top few are enough.
+     "max_items": 6,
      "default_category": "Public Policy", "kind": "op-ed"},
     # Bonik Barta spreads opinion over three sections → custom multi-path query.
     {"name": "Bonik Barta", "type": "gnews", "lang": "bn", "origin": "national",
