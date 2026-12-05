@@ -1,29 +1,15 @@
-# Daily editorial pipeline — collects at 04:17, 11:47 and 16:47 Bangladesh time;
-# the Gemini analysis is written at 11:47 (rebuilt at 16:47 if needed).
+# Daily editorial pipeline — collects at 04:10, 11:10 and 16:10 Bangladesh time;
+# the Gemini analysis is written at 11:10 (rebuilt at 16:10 if needed).
 # Free tier: GitHub Actions public repos have unlimited minutes.
 name: daily-editorials
 
 on:
-  schedule:
-    # Three runs a day (Bangladesh is UTC+6):
-    #   22:17 UTC = 04:17 BST — the print edition's editorials and op-eds,
-    #     online by early morning. Saves articles only: NO Gemini.
-    #   05:47 UTC = 11:47 BST — collects again and writes the day's analysis.
-    #   10:47 UTC = 16:47 BST — collects again; rebuilds the analysis if 2+
-    #     new articles arrived.
-    # Gemini runs only while the US is asleep (11:00-17:00 BST = 01:00-07:00
-    # New York): a 503 "high demand" killed a 12:03 BST call on 2026-12-01 and
-    # demand peaks in US office hours. Analysis needs 3 requests (6 with the
-    # rebuild), inside the key's ~10-16 a day.
-    #
-    # Odd minutes on purpose: GitHub starts scheduled runs late under load,
-    # worst on the hour. The old 23:00 slot actually started 02:24-06:45 UTC
-    # (08:24-12:45 BST) through November 2026.
-    - cron: "17 22 * * *"
-    - cron: "47 5 * * *"
-    - cron: "47 10 * * *"
-  # Also started by an outside cron (cron-job.org) through the API at exact
-  # times — GitHub's own schedule ran 4-6 h late or not at all in Nov 2026.
+  # No `schedule:` since 2026-12-06. GitHub's own schedule ran 4-6 h late or not
+  # at all in Nov 2026. A systemd timer on the site's VPS (bcs-tick.timer) now
+  # starts tick.yml at exact Bangladesh times, and tick.yml starts this run
+  # (timetable in tick.yml). Gemini work stays inside 11:00-17:00 BST, while
+  # the US is asleep: a 503 "high demand" killed a 12:03 BST call on 2026-12-01.
+  # Analysis needs 3 requests (6 with the rebuild), inside the key's ~10-16 a day.
   workflow_dispatch:
     inputs:
       analysis:
@@ -70,8 +56,8 @@ jobs:
           GEMINI_API_KEY_FALLBACK: ${{ secrets.GEMINI_API_KEY_FALLBACK }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           # The 04:17 BST run only collects; the others (and manual runs) may
-          # write the analysis. See the schedule comment above.
-          EDITORIAL_ANALYSIS: ${{ github.event.schedule == '17 22 * * *' && '0' || inputs.analysis || '1' }}
+          # write the analysis (tick.yml passes 0 at 04:10, 1 at 11:10/16:10).
+          EDITORIAL_ANALYSIS: ${{ inputs.analysis || '1' }}
 
           # ---- free-tier budget -------------------------------------------
           # GEMINI_MODEL is deliberately NOT set. Pinning looks like the right

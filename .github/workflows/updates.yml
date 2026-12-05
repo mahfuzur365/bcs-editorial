@@ -19,17 +19,11 @@
 name: current-affairs
 
 on:
-  schedule:
-    # Bangladesh is UTC+6. GitHub may start a scheduled run late (observed
-    # 1.5-2.7 h) or skip one; overlapping search windows absorb that.
-    - cron: "7 1,13,17 * * *"     # collect (07:07, 19:07, 23:07)
-    - cron: "7 5 * * *"           # process (11:07)
-    - cron: "37 9 * * *"          # process (15:37)
-    # Gemini runs only while the US is asleep (11:00-17:00 BST = 01:00-07:00
-    # New York). A 503 "high demand" killed the 12:03 BST run on 2026-12-01,
-    # and demand peaks in US office hours. Odd minutes: GitHub delays on-the-hour
-    # runs most.
-  workflow_dispatch:            # manual "Run workflow" button
+  # No `schedule:` since 2026-12-06. GitHub's ran 1.5-2.7 h late or skipped. The
+  # VPS timer (bcs-tick.timer) starts tick.yml at exact Bangladesh times, and
+  # tick.yml starts this: collect at 07:10, 19:10 and 23:10, process at 11:10
+  # and 15:10. Gemini runs only while the US is asleep (11:00-17:00 BST).
+  workflow_dispatch:            # also the manual "Run workflow" button
     inputs:
       mode:
         description: "collect or process"
@@ -97,7 +91,7 @@ jobs:
           # per key before pick_model fell through to the alias anyway.
           # The 11:07 and 15:37 crons write notes; the other crons collect. A
           # manual run defaults to process.
-          MODE: ${{ (github.event.schedule == '37 9 * * *' || github.event.schedule == '7 5 * * *') && 'process' || (github.event_name == 'workflow_dispatch' && (inputs.mode || 'process')) || 'collect' }}
+          MODE: ${{ inputs.mode || 'process' }}
         run: python updates.py "$MODE"
 
   # GitHub disables scheduled workflows in a public repo after 60 days without

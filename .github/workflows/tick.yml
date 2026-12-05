@@ -1,4 +1,5 @@
-# One outside cron job (cron-job.org) starts THIS workflow at :10 past the
+# A systemd timer on the site VPS (bcs-tick.timer, /usr/local/bin/bcs-tick) starts
+# THIS workflow at :10 past the
 # hours 04, 07, 11, 15, 16, 19 and 23 Bangladesh time. It looks at the clock and
 # starts the right pipeline run — so only one cron job needs setting up, and
 # the timetable lives here, in code.
