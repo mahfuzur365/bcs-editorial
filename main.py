@@ -850,20 +850,46 @@ def send_push(db, topic, title, body, link):
         log.warning("Push to %s failed (continuing): %s", topic, exc)
 
 
-def announce_digest(db, article_count):
-    """Once a day, when the day's analysis first exists: premium/trial hear
-    the analysis is ready, free accounts that the editorials are in.
-    EDITORIAL_PUSH=0 turns it off."""
+# Two notifications a day, to every phone (topic "all" — free, trial and
+# premium alike): the editorials once the morning is under way, the analysis in
+# the afternoon. Each goes out at most once a day (pushMeta/editorial, Admin
+# SDK only) and only from its hour on — the 04:10 collect must not wake anyone.
+# tick.yml runs an announce-only pass at 07:10 and 15:10; every other run checks
+# too, so a day whose articles or analysis come late is still announced.
+EDITORIAL_PUSH_HOUR = 7   # BST: "today's editorials are in"
+ANALYSIS_PUSH_HOUR = 15   # BST: "today's analysis is ready"
+
+
+def bst_hour():
+    return (time.gmtime().tm_hour + 6) % 24
+
+
+def bn_digits(n):
+    return str(n).translate(str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯"))
+
+
+def announce_due(db, items):
+    """Send whichever of today's two notifications is due and not yet sent.
+    EDITORIAL_PUSH=0 turns both off."""
     if os.environ.get("EDITORIAL_PUSH", "1") == "0":
         return
-    n = str(article_count).translate(str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯"))
-    for topic in ("premium", "trial"):
-        send_push(db, topic, "📰 আজকের সম্পাদকীয় বিশ্লেষণ প্রস্তুত",
-                  f"{n}টি সম্পাদকীয়ের মূল বিষয়, পত্রিকাগুলোর অবস্থান আর লিখিত প্রশ্নের নমুনা উত্তর।",
+    hour = bst_hour()
+    ref = db.collection("pushMeta").document("editorial")
+    try:
+        sent = ref.get().to_dict() or {}
+    except Exception as exc:
+        log.warning("Could not read pushMeta (no notification this run): %s", exc)
+        return
+    if hour >= EDITORIAL_PUSH_HOUR and items and sent.get("editorial") != TODAY:
+        send_push(db, "all", "📰 আজকের সম্পাদকীয় এসেছে",
+                  f"দেশি-বিদেশি পত্রিকার আজকের {bn_digits(len(items))}টি সম্পাদকীয় ও মতামত — কঠিন শব্দের মানেসহ পড়ে নিন।",
+                  "/app/editorial")
+        ref.set({"editorial": TODAY}, merge=True)
+    if hour >= ANALYSIS_PUSH_HOUR and sent.get("analysis") != TODAY             and db.collection("editorial_digests").document(TODAY).get().exists:
+        send_push(db, "all", "🧭 আজকের সম্পাদকীয় বিশ্লেষণ প্রস্তুত",
+                  "আজকের সম্পাদকীয়গুলোর মূল বিষয়, কোন পত্রিকা কী বলছে, আর লিখিত পরীক্ষার নমুনা প্রশ্ন-উত্তর।",
                   "/app/editorial/analysis")
-    send_push(db, "free", "📰 আজকের সম্পাদকীয়",
-              "জাতীয় ও আন্তর্জাতিক পত্রিকার আজকের সম্পাদকীয় এসেছে — পড়ে নিন।",
-              "/app/editorial")
+        ref.set({"analysis": TODAY}, merge=True)
 
 
 # ----------------------------------------------------------------------------
@@ -872,6 +898,11 @@ def announce_digest(db, article_count):
 def main():
     db = init_firebase()
     col = db.collection("editorials")
+
+    # tick.yml at 07:10 / 15:10: notifications only, no crawl.
+    if os.environ.get("EDITORIAL_ANALYSIS", "1") == "announce":
+        announce_due(db, todays_articles(col))
+        return
 
     try:
         purge_old(db, col)
@@ -993,8 +1024,10 @@ def main():
     # run, when US demand (and 503 "high demand") is lowest. See main.yml.
     if os.environ.get("EDITORIAL_ANALYSIS", "1") == "0":
         log.info("Collect-only run (EDITORIAL_ANALYSIS=0); the analysis is written later today.")
+        announce_due(db, items)
         return
     if not digest_needed(db, items):
+        announce_due(db, items)
         return
     keys = gemini_keys("GEMINI_API_KEY", "GEMINI_API_KEY_FALLBACK")
     if not keys:
@@ -1002,11 +1035,8 @@ def main():
         sys.exit(1)
     gem = GeminiSession(keys, MAX_GEMINI_CALLS, GEMINI_MODEL,
                         cooldown=GEMINI_COOLDOWN_SECONDS, label="EDITORIAL")
-    # First analysis of the day (not an evening rebuild) → one notification.
-    first_today = not db.collection("editorial_digests").document(TODAY).get().exists
     ok = not gem.stopped and build_digest(db, gem, items)
-    if ok and first_today:
-        announce_digest(db, len(items))
+    announce_due(db, items)
     log.info("Done. articles saved=%d, analysis=%s, gemini_requests=%d key=%s",
              saved, "saved" if ok else "FAILED", gem.stats.requests, gem.key_name)
     if not ok:

@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       analysis:
-        description: "1 = write/rebuild the daily analysis, 0 = collect articles only"
+        description: "1 = write/rebuild the daily analysis, 0 = collect articles only, announce = send today's due notifications only"
         required: false
         default: "1"
 

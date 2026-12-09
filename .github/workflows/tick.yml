@@ -9,9 +9,9 @@
 # is asleep (fewer 503 "high demand" errors).
 #
 #   04:10  editorial      collect articles only (no Gemini)
-#   07:10  current-affairs collect
+#   07:10  current-affairs collect   +  editorial notification ("today's editorials")
 #   11:10  current-affairs process   +  editorial collect + daily analysis
-#   15:10  current-affairs process
+#   15:10  current-affairs process   +  analysis notification ("analysis ready")
 #   16:10  editorial      collect + rebuild the analysis if 2+ new pieces
 #   19:10  current-affairs collect
 #   23:10  current-affairs collect
@@ -49,9 +49,10 @@ jobs:
           ed()  { gh workflow run main.yml    --repo "$REPO" --ref main -f analysis="$1" && echo "editorial: analysis=$1"; }
           case "$H" in
             04)       ed 0 ;;
-            07|19|23) ca collect ;;
+            07)       ca collect; ed announce ;;
+            19|23)    ca collect ;;
             11)       ca process; ed 1 ;;
-            15)       ca process ;;
+            15)       ca process; ed announce ;;
             16)       ed 1 ;;
             *)        echo "Nothing scheduled at hour $H." ;;
           esac
