@@ -852,12 +852,13 @@ def send_push(db, topic, title, body, link):
 
 # Two notifications a day, to every phone (topic "all" — free, trial and
 # premium alike): the editorials once the morning is under way, the analysis in
-# the afternoon. Each goes out at most once a day (pushMeta/editorial, Admin
+# late morning. Each goes out at most once a day (pushMeta/editorial, Admin
 # SDK only) and only from its hour on — the 04:10 collect must not wake anyone.
-# tick.yml runs an announce-only pass at 07:10 and 15:10; every other run checks
-# too, so a day whose articles or analysis come late is still announced.
+# tick.yml runs an announce-only pass at 07:10; the analysis one goes out at the
+# end of the 11:10 run that builds it (about 11:30). Every run checks, so a day
+# whose articles or analysis come late is still announced.
 EDITORIAL_PUSH_HOUR = 7   # BST: "today's editorials are in"
-ANALYSIS_PUSH_HOUR = 15   # BST: "today's analysis is ready"
+ANALYSIS_PUSH_HOUR = 11   # BST: "today's analysis is ready" (as soon as it is built)
 
 
 def bst_hour():

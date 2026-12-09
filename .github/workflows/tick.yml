@@ -11,7 +11,8 @@
 #   04:10  editorial      collect articles only (no Gemini)
 #   07:10  current-affairs collect   +  editorial notification ("today's editorials")
 #   11:10  current-affairs process   +  editorial collect + daily analysis
-#   15:10  current-affairs process   +  analysis notification ("analysis ready")
+#                                         (+ "analysis ready" notification when done)
+#   15:10  current-affairs process   +  any notification still due
 #   16:10  editorial      collect + rebuild the analysis if 2+ new pieces
 #   19:10  current-affairs collect
 #   23:10  current-affairs collect
